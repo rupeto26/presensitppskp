@@ -17,6 +17,26 @@ class ReportTest extends TestCase
 {
     use RefreshDatabase;
 
+    public function test_phase7b_invalid_download_period_is_reported_without_redirect(): void
+    {
+        $this->actingAs(User::factory()->create(['must_change_password' => false]));
+        foreach (['/rekap/unduh', '/rekap/unduh-lengkap'] as $url) {
+            $this->from('https://example.test/rekap')
+                ->get($url.'?start_date=2026-01-01&end_date=2026-04-04')
+                ->assertUnprocessable()->assertSeeText('Periode rekap maksimal 93 hari');
+        }
+    }
+
+    public function test_phase7b_empty_downloads_have_headers_and_no_rows(): void
+    {
+        $this->actingAs(User::factory()->create(['must_change_password' => false]));
+        foreach (['/rekap/unduh', '/rekap/unduh-lengkap'] as $url) {
+            $sheet = $this->readSheet($this->get($url)->assertOk());
+            $this->assertSame('NIK', $sheet->getCell('A1')->getValue());
+            $this->assertSame(1, $sheet->getHighestDataRow());
+        }
+    }
+
     public function test_A04_employee_filter_excludes_admins_without_attendance(): void
     {
         $employee = User::factory()->create(['name' => 'Pegawai Tanpa Presensi']);

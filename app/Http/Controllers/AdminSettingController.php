@@ -42,8 +42,13 @@ class AdminSettingController extends Controller
     public function destroy(SettingService $settings, string $key)
     {
         abort_unless(array_key_exists($key, SettingService::DEFAULTS), 404, 'Pengaturan tidak ditemukan.');
-        $settings->reset($key);
+        $list = $this->adminListUrl('admin.settings.index');
+        try {
+            $settings->reset($key);
+        } catch (ValidationException $exception) {
+            throw $exception->redirectTo($list);
+        }
 
-        return redirect($this->adminListUrl('admin.settings.index'))->with('success', 'Nilai bawaan pengaturan dipulihkan.');
+        return redirect($list)->with('success', 'Nilai bawaan pengaturan dipulihkan.');
     }
 }

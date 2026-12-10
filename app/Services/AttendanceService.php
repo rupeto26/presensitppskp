@@ -30,35 +30,12 @@ class AttendanceService
             throw ValidationException::withMessages(['accuracy' => 'Akurasi GPS terlalu rendah.']);
         }
 
-        $office = null;
-        $distance = null;
-        foreach ($this->activeOffices() as $candidate) {
-            $meters = $this->geo->distance($input['latitude'], $input['longitude'], $candidate->latitude, $candidate->longitude);
-            if ($distance === null || $meters < $distance) {
-                $office = $candidate;
-                $distance = $meters;
-            }
-        }
-
-        $atOffice = $office !== null && $distance <= $office->radius_m;
-        if (! $atOffice && $settings['wfh_allowed'] === '0') {
-            throw ValidationException::withMessages(['latitude' => 'Presensi di luar radius kantor tidak diizinkan.']);
-        }
-
-        $officeIp = $this->ips->matches($ip, OfficeIp::whereRelation('office', 'is_active', true)->pluck('cidr'));
-        $note = match (true) {
-            $atOffice && ! $officeIp => 'GPS di area kantor, IP bukan jaringan kantor.',
-            ! $atOffice && $officeIp => 'IP jaringan kantor, GPS di luar area kantor.',
-            default => null,
-        };
-
         $newPath = null;
         $oldPath = null;
 
         try {
             $result = DB::transaction(function () use (
-                $user, $input, $ip, $officeIp, $atOffice, $office, $distance, $note,
-                $snapshot, $settings, &$newPath, &$oldPath
+                $user, $input, $ip, $snapshot, $settings, &$newPath, &$oldPath
             ) {
                 // Lock the user even when today's attendance row does not exist yet.
                 $lockedUser = User::query()->lockForUpdate()->findOrFail($user->id);
@@ -67,6 +44,33 @@ class AttendanceService
                 $now = now()->startOfSecond();
                 $date = $now->toDateString();
                 $side = $now->format('H:i') < $settings['jam_batas_masuk_keluar'] ? 'in' : 'out';
+                if (! empty($input['confirm_overwrite']) && isset($input['confirm_target'])
+                    && $input['confirm_target'] !== "{$date}:{$side}") {
+                    throw ValidationException::withMessages(['confirm_target' => 'Periode presensi sudah berubah. Ulangi verifikasi.']);
+                }
+
+                $offices = $this->activeOffices(lock: true);
+                $office = null;
+                $distance = null;
+                foreach ($offices as $candidate) {
+                    $meters = $this->geo->distance($input['latitude'], $input['longitude'], $candidate->latitude, $candidate->longitude);
+                    if ($distance === null || $meters < $distance) {
+                        $office = $candidate;
+                        $distance = $meters;
+                    }
+                }
+
+                $atOffice = $office !== null && $distance <= $office->radius_m;
+                if (! $atOffice && $settings['wfh_allowed'] === '0') {
+                    throw ValidationException::withMessages(['latitude' => 'Presensi di luar radius kantor tidak diizinkan.']);
+                }
+
+                $officeIp = $this->ips->matches($ip, OfficeIp::whereIn('office_id', $offices->modelKeys())->pluck('cidr'));
+                $note = match (true) {
+                    $atOffice && ! $officeIp => 'GPS di area kantor, IP bukan jaringan kantor.',
+                    ! $atOffice && $officeIp => 'IP jaringan kantor, GPS di luar area kantor.',
+                    default => null,
+                };
                 $pending = [
                     'at' => $now->toDateTimeString(),
                     'mode' => $atOffice ? 'WFO' : 'WFH',
@@ -153,8 +157,9 @@ class AttendanceService
         return $result;
     }
 
-    public function activeOffices()
+    public function activeOffices(bool $lock = false)
     {
-        return Office::query()->where('is_active', true)->orderBy('id')->get();
+        return Office::query()->where('is_active', true)->orderBy('id')
+            ->when($lock, fn ($query) => $query->sharedLock())->get();
     }
 }

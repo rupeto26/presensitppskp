@@ -1,4 +1,4 @@
-import { reducedMotion } from './ui';
+import { reducedMotion } from './ui.js';
 
 export function initAdminUi() {
     for (const drawer of document.querySelectorAll('.drawer')) {
@@ -8,14 +8,9 @@ export function initAdminUi() {
             firstField?.setAttribute('autofocus', '');
             drawer.showModal();
         };
-        const close = async () => {
-            if (drawer.classList.contains('is-closing')) return;
-            if (!reducedMotion.matches) {
-                drawer.classList.add('is-closing');
-                await Promise.allSettled(drawer.getAnimations().map(animation => animation.finished));
-            }
+        const close = () => {
             drawer.close();
-            drawer.classList.remove('is-closing');
+            trigger.focus({ preventScroll: true });
         };
         let backdropPressed = false;
         trigger.addEventListener('click', open);
@@ -29,7 +24,6 @@ export function initAdminUi() {
         drawer.addEventListener('click', event => {
             if ((event.target === drawer && backdropPressed) || event.target.closest('[data-drawer-close]')) close();
         });
-        drawer.addEventListener('close', () => trigger.focus({ preventScroll: true }));
     }
 
     const autoopen = document.querySelector('.drawer[data-drawer-autoopen]');

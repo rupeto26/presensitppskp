@@ -13,6 +13,7 @@ use Illuminate\Validation\ValidationException;
 use PhpOffice\PhpSpreadsheet\Cell\DataType;
 use PhpOffice\PhpSpreadsheet\Spreadsheet;
 use PhpOffice\PhpSpreadsheet\Writer\Xlsx;
+use Symfony\Component\HttpFoundation\Response;
 
 class ReportController extends Controller
 {
@@ -23,15 +24,7 @@ class ReportController extends Controller
         try {
             $filters = $this->filters($request);
         } catch (ValidationException $exception) {
-            if ($request->expectsJson()) {
-                throw $exception;
-            }
-
-            return response()->view('errors.request', [
-                'message' => $exception->validator->errors()->first(),
-                'returnUrl' => route('rekap.index'),
-                'returnLabel' => 'Kembali ke filter periode',
-            ], 422);
+            return $this->invalidFilters($request, $exception);
         }
 
         $admin = $request->user()->role === 'admin';
@@ -65,8 +58,13 @@ class ReportController extends Controller
 
     private function export(Request $request, AttendanceReportService $report, bool $detailed)
     {
+        try {
+            $filters = $this->filters($request);
+        } catch (ValidationException $exception) {
+            return $this->invalidFilters($request, $exception);
+        }
         $riskThreshold = $this->riskThreshold($request);
-        $query = $report->query($request->user(), $this->filters($request), $riskThreshold);
+        $query = $report->query($request->user(), $filters, $riskThreshold);
         $filename = $detailed ? 'rekap-presensi-lengkap.xlsx' : 'rekap-presensi.xlsx';
 
         return response()->streamDownload(function () use ($query, $report, $detailed, $riskThreshold) {
@@ -131,5 +129,18 @@ class ReportController extends Controller
     private function riskThreshold(Request $request): ?int
     {
         return $request->user()->role === 'admin' ? (int) $this->settings->all()['risk_flag_threshold'] : null;
+    }
+
+    private function invalidFilters(Request $request, ValidationException $exception): Response
+    {
+        if ($request->expectsJson()) {
+            throw $exception;
+        }
+
+        return response()->view('errors.request', [
+            'message' => $exception->validator->errors()->first(),
+            'returnUrl' => route('rekap.index'),
+            'returnLabel' => 'Kembali ke filter periode',
+        ], 422);
     }
 }

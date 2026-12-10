@@ -6,6 +6,8 @@ use App\Models\EmployeeType;
 use App\Models\Unit;
 use App\Models\User;
 use App\Services\FaceMatcher;
+use Closure;
+use Illuminate\Database\QueryException;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
@@ -18,6 +20,11 @@ class AdminEmployeeController extends Controller
 {
     public function index(Request $request)
     {
+        try {
+            $request->validate(['cari' => ['nullable', 'string']]);
+        } catch (ValidationException $exception) {
+            throw $exception->redirectTo(route('admin.employees.index'));
+        }
         $search = trim($request->string('cari')->limit(100)->toString());
 
         return view('admin.employees', [
@@ -35,26 +42,25 @@ class AdminEmployeeController extends Controller
 
     public function store(Request $request)
     {
-        $employee = User::create($this->validated($request) + [
+        $employee = $this->saveAccount($request, null, fn ($data) => User::create($data + [
             'role' => 'pegawai',
             'password' => User::DEFAULT_PASSWORD,
             'must_change_password' => true,
-        ]);
+        ]));
 
         return $this->back('Akun berhasil ditambahkan.')->with('highlight', $employee->id);
     }
 
     public function update(Request $request, User $employee)
     {
-        $data = $this->validated($request, $employee);
-        DB::transaction(function () use ($request, $employee, $data) {
+        $this->saveAccount($request, $employee, fn ($data) => DB::transaction(function () use ($request, $employee, $data) {
             $admins = $this->lockActiveAdmins();
             $record = User::query()->lockForUpdate()->findOrFail($employee->id);
             if (($data['role'] ?? $record->role) !== 'admin' || ! ($data['is_active'] ?? $record->is_active)) {
                 $this->protectAdmin($request, $record, $admins);
             }
             $record->update($data);
-        }, 3);
+        }, 3));
 
         return $this->back('Akun berhasil diperbarui.')->with('highlight', $employee->id);
     }
@@ -88,11 +94,11 @@ class AdminEmployeeController extends Controller
 
     public function resetPassword(User $employee)
     {
-        $employee->update([
+        $employee->forceFill([
             'password' => User::DEFAULT_PASSWORD,
             'must_change_password' => true,
             'remember_token' => null,
-        ]);
+        ])->save();
 
         return $this->back('Kata sandi akun berhasil direset.')->with('highlight', $employee->id);
     }
@@ -121,6 +127,7 @@ class AdminEmployeeController extends Controller
         try {
             $oldPath = DB::transaction(function () use ($employee, $data, $path) {
                 $record = User::query()->lockForUpdate()->findOrFail($employee->id);
+                $this->authorizeEmployee($record);
                 $oldPath = $record->reference_photo_path;
                 $record->update(['reference_photo_path' => $path, 'face_descriptor' => $data['face_descriptor']]);
 
@@ -192,6 +199,20 @@ class AdminEmployeeController extends Controller
             ]);
         } catch (ValidationException $exception) {
             throw $exception->redirectTo($this->adminListUrl('admin.employees.index'));
+        }
+    }
+
+    private function saveAccount(Request $request, ?User $employee, Closure $save): mixed
+    {
+        $data = $this->validated($request, $employee);
+        try {
+            return $save($data);
+        } catch (QueryException $exception) {
+            if ((string) $exception->getCode() === '23000') {
+                $this->validated($request, $employee);
+            }
+
+            throw $exception;
         }
     }
 

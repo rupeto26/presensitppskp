@@ -17,6 +17,55 @@ class AttendanceTest extends TestCase
 {
     use RefreshDatabase;
 
+    public function test_phase7b_office_deactivated_before_attendance_lock_is_not_used(): void
+    {
+        Storage::fake('local');
+        $employee = $this->employee();
+        $office = Office::create(['name' => 'Kantor', 'latitude' => -6.2, 'longitude' => 106.8, 'radius_m' => 100]);
+        User::retrieved(function (User $record) use ($employee, $office) {
+            if ($record->is($employee)) {
+                Office::whereKey($office->id)->update(['is_active' => false]);
+            }
+        });
+        $this->travelTo(now()->setTime(8, 0));
+        $this->actingAs($employee)->postJson('/presensi', $this->payload())
+            ->assertOk()->assertJsonPath('attendance.in_mode', 'WFH')->assertJsonPath('attendance.in_office_id', null);
+    }
+
+    public function test_phase7b_confirmation_cannot_overwrite_a_different_side_at_cutoff(): void
+    {
+        Storage::fake('local');
+        $this->actingAs($this->employee());
+        $this->travelTo(now()->setDate(2026, 12, 10)->setTime(12, 0));
+        $this->postJson('/presensi', $this->payload())->assertOk()->assertJsonPath('side', 'out');
+        $outPhoto = Attendance::sole()->out_photo_path;
+        $this->travelTo(now()->setTime(11, 59, 59));
+        $this->postJson('/presensi', $this->payload())->assertOk()->assertJsonPath('side', 'in');
+        $conflict = $this->postJson('/presensi', $this->payload())->assertConflict();
+
+        $this->travel(1)->second();
+        $this->postJson('/presensi', $this->payload([
+            'confirm_overwrite' => true,
+            'confirm_target' => substr($conflict->json('pending.at'), 0, 10).':'.$conflict->json('side'),
+        ]))->assertUnprocessable()->assertJsonValidationErrors('confirm_target');
+        $this->assertSame($outPhoto, Attendance::sole()->out_photo_path);
+        Storage::disk('local')->assertExists($outPhoto);
+    }
+
+    public function test_phase7b_jakarta_midnight_starts_a_new_attendance_day(): void
+    {
+        Storage::fake('local');
+        $this->actingAs($this->employee());
+        $this->travelTo(\Illuminate\Support\Carbon::parse('2026-12-10 16:59:59 UTC'));
+        $this->postJson('/presensi', $this->payload())->assertOk()->assertJsonPath('side', 'out')
+            ->assertJsonPath('attendance.date', '2026-12-10');
+        $this->travel(1)->second();
+        $this->getJson('/presensi/status')->assertOk()->assertJsonPath('attendance', null);
+        $this->postJson('/presensi', $this->payload())->assertOk()->assertJsonPath('side', 'in')
+            ->assertJsonPath('attendance.date', '2026-12-11');
+        $this->assertDatabaseCount('attendances', 2);
+    }
+
     public function test_A02_admin_cannot_open_or_submit_attendance(): void
     {
         Storage::fake('local');

@@ -253,6 +253,7 @@ export function initAttendance(root) {
     let displayedSample;
     let updateMap;
     let payload;
+    let confirmTarget;
     let reloadOnRetry = false;
 
     function stop() {
@@ -443,7 +444,7 @@ export function initAttendance(root) {
             const response = await fetch(root.dataset.endpoint, {
                 method: 'POST',
                 headers: { Accept: 'application/json', 'Content-Type': 'application/json', 'X-CSRF-TOKEN': document.querySelector('meta[name="csrf-token"]').content },
-                body: JSON.stringify({ ...payload, confirm_overwrite: confirm }),
+                body: JSON.stringify({ ...payload, confirm_overwrite: confirm, confirm_target: confirm ? confirmTarget : undefined }),
             }).catch(cause => {
                 throw new Error('Presensi gagal dikirim ke server. Periksa koneksi dan coba lagi.', { cause });
             });
@@ -457,6 +458,7 @@ export function initAttendance(root) {
             });
             if (response.status === 409) {
                 const { existing, pending, side } = data;
+                confirmTarget = `${pending.at.slice(0, 10)}:${side}`;
                 const label = side === 'in' ? 'masuk' : 'keluar';
                 find('[data-conflict-message]').textContent = `Anda telah melakukan presensi ${label} pukul ${existing.at.slice(11)}.`;
                 find('[data-existing-location]').textContent = describeLocation(existing) + '.';

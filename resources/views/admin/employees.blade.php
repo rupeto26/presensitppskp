@@ -39,7 +39,7 @@
                                 <div>{{ $employee->name }}<span class="employee-username">{{ $employee->username }}</span></div>
                             </div>
                         </th>
-                        <td role="cell" class="employee-unit"><span class="mobile-label">Unit kerja</span>{{ $employee->unit?->name ?? '-' }}</td>
+                        <td role="cell" class="employee-unit"><span class="mobile-label">Unit kerja: </span>{{ $employee->unit?->name ?? '-' }}</td>
                         <td role="cell" class="employee-role"><span class="admin-badge {{ $employee->role === 'admin' ? 'badge-admin' : 'badge-employee' }}">{{ $employee->role === 'admin' ? 'Administrator' : 'Pegawai' }}</span></td>
                         <td role="cell" class="employee-status">
                             <div class="admin-badges">

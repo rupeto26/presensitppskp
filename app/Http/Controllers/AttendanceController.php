@@ -106,6 +106,7 @@ class AttendanceController extends Controller
             'face_descriptor' => ['required', $face],
             'snapshot' => ['required'],
             'confirm_overwrite' => ['sometimes', 'boolean'],
+            'confirm_target' => ['sometimes', 'required', 'string', 'regex:/\A[0-9]{4}-[0-9]{2}-[0-9]{2}:(in|out)\z/'],
         ]);
         $result = $service->record($request->user(), $input + $location, $request->ip(), $this->jpeg($input['snapshot']));
 

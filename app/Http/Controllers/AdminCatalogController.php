@@ -7,6 +7,8 @@ use App\Models\Office;
 use App\Models\OfficeIp;
 use App\Models\Unit;
 use App\Services\IpMatcher;
+use Closure;
+use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
@@ -41,22 +43,26 @@ class AdminCatalogController extends Controller
     public function store(Request $request, string $catalog)
     {
         [$class] = self::CATALOGS[$catalog];
-        $record = $class::create($this->validated($request, $catalog));
+        $record = $this->saveCatalog($request, $catalog, null, fn () => $class::create($this->validated($request, $catalog)));
 
         return $this->back($catalog, 'Data berhasil ditambahkan.')->with('highlight', $record->id);
     }
 
-    public function update(Request $request, string $catalog, int $record)
+    public function update(Request $request, string $catalog, string $record)
     {
         [$class] = self::CATALOGS[$catalog];
-        $class::findOrFail($record)->update($this->validated($request, $catalog, $record));
+        $record = $this->recordId($record);
+        $this->saveCatalog($request, $catalog, $record, function () use ($request, $catalog, $class, $record) {
+            $class::findOrFail($record)->update($this->validated($request, $catalog, $record));
+        });
 
         return $this->back($catalog, 'Data berhasil diperbarui.')->with('highlight', $record);
     }
 
-    public function destroy(string $catalog, int $record)
+    public function destroy(string $catalog, string $record)
     {
         [$class] = self::CATALOGS[$catalog];
+        $record = $this->recordId($record);
         DB::transaction(function () use ($class, $record, $catalog) {
             $model = $class::query()->lockForUpdate()->findOrFail($record);
             if (($model instanceof Unit || $model instanceof EmployeeType) && $model->users()->exists()) {
@@ -78,6 +84,29 @@ class AdminCatalogController extends Controller
     private function back(string $catalog, string $message)
     {
         return redirect($this->adminListUrl('admin.catalog.index', [$catalog]))->with('success', $message);
+    }
+
+    private function recordId(string $record): int
+    {
+        $id = filter_var(ltrim($record, '0'), FILTER_VALIDATE_INT);
+        abort_if($id === false, 404);
+
+        return $id;
+    }
+
+    private function saveCatalog(Request $request, string $catalog, ?int $record, Closure $save): mixed
+    {
+        if ($catalog === 'ip-kantor') {
+            return DB::transaction($save, 3);
+        }
+
+        try {
+            return $save();
+        } catch (UniqueConstraintViolationException $exception) {
+            $this->validated($request, $catalog, $record);
+
+            throw $exception;
+        }
     }
 
     private function validated(Request $request, string $catalog, ?int $record = null): array
@@ -107,14 +136,27 @@ class AdminCatalogController extends Controller
                             $fail('CIDR harus berisi alamat IPv4 atau IPv6 dengan panjang prefiks yang valid.');
                         }
                     },
-                    Rule::unique('office_ips')->where('office_id', $request->integer('office_id'))->ignore($record),
                 ],
             ],
         };
 
         $request->merge(['_form' => $record === null ? 'create' : 'edit-'.$record]);
         try {
-            return $request->validate($rules);
+            $data = $request->validate($rules);
+            if ($catalog === 'ip-kantor') {
+                $office = Office::query()->lockForUpdate()->find($data['office_id']);
+                if (! $office) {
+                    throw ValidationException::withMessages(['office_id' => 'Kantor tidak ditemukan.']);
+                }
+                $ranges = $office->ips()->when($record !== null, fn ($query) => $query->whereKeyNot($record))
+                    ->sharedLock()->pluck('cidr');
+                $matcher = app(IpMatcher::class);
+                if ($ranges->contains(fn ($range) => $matcher->sameRange($data['cidr'], $range))) {
+                    throw ValidationException::withMessages(['cidr' => 'Rentang CIDR sudah digunakan di kantor ini.']);
+                }
+            }
+
+            return $data;
         } catch (ValidationException $exception) {
             throw $exception->redirectTo($this->adminListUrl('admin.catalog.index', [$catalog]));
         }

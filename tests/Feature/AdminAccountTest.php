@@ -18,6 +18,119 @@ class AdminAccountTest extends TestCase
 {
     use RefreshDatabase;
 
+    public function test_phase7b_catalog_create_reports_a_name_taken_after_validation(): void
+    {
+        Unit::creating(function (Unit $unit) {
+            Unit::withoutEvents(fn () => Unit::create(['name' => $unit->name]));
+        });
+        $this->actingAs($this->admin())->postJson('/admin/unit', ['name' => 'Unit baru'])
+            ->assertUnprocessable()->assertJsonValidationErrors('name');
+        $this->assertSame(1, Unit::where('name', 'Unit baru')->count());
+    }
+
+    public function test_phase7b_account_create_reports_a_username_taken_after_validation(): void
+    {
+        $admin = $this->admin();
+        User::creating(function (User $record) {
+            if ($record->username === 'nama-baru') {
+                User::withoutEvents(fn () => User::factory()->create(['username' => $record->username]));
+            }
+        });
+        $this->actingAs($admin)->postJson('/admin/pegawai', $this->accountFields('nama-baru'))
+            ->assertUnprocessable()->assertJsonValidationErrors('username');
+        $this->assertSame(1, User::where('username', 'nama-baru')->count());
+    }
+
+    public function test_phase7b_account_create_reports_unit_deleted_after_validation(): void
+    {
+        $admin = $this->admin();
+        $unit = Unit::create(['name' => 'Unit sementara']);
+        User::creating(function (User $record) use ($unit) {
+            if ($record->username === 'nama-baru') {
+                $unit->delete();
+            }
+        });
+        $this->actingAs($admin)->postJson('/admin/pegawai', ['unit_id' => $unit->id] + $this->accountFields('nama-baru'))
+            ->assertUnprocessable()->assertJsonValidationErrors('unit_id');
+        $this->assertDatabaseMissing('users', ['username' => 'nama-baru']);
+    }
+
+    public function test_phase7b_promotion_during_face_upload_preserves_existing_reference(): void
+    {
+        Storage::fake('local');
+        $oldPath = UploadedFile::fake()->image('lama.jpg')->store('reference-photos', 'local');
+        $oldDescriptor = array_fill(0, 128, 0);
+        $employee = User::factory()->create(['reference_photo_path' => $oldPath, 'face_descriptor' => $oldDescriptor]);
+        User::retrieved(function (User $record) use ($employee) {
+            if ($record->is($employee)) {
+                User::whereKey($employee->id)->update(['role' => 'admin']);
+            }
+        });
+        $this->actingAs($this->admin())->post('/admin/pegawai/'.$employee->id.'/wajah', [
+            'face_descriptor' => array_fill(0, 128, 1),
+            'reference_photo' => UploadedFile::fake()->image('baru.jpg'),
+        ], ['Accept' => 'application/json'])->assertNotFound();
+        $this->assertSame($oldDescriptor, $employee->fresh()->face_descriptor);
+        $this->assertSame([$oldPath], Storage::disk('local')->allFiles());
+    }
+
+    public function test_phase7b_non_scalar_search_is_rejected(): void
+    {
+        $this->actingAs($this->admin())->getJson('/admin/pegawai?cari[]=nama')
+            ->assertUnprocessable()->assertJsonValidationErrors('cari');
+    }
+
+    public function test_phase7b_out_of_range_catalog_id_returns_not_found(): void
+    {
+        $this->actingAs($this->admin())->deleteJson('/admin/unit/999999999999999999999')
+            ->assertNotFound();
+    }
+
+    public function test_phase7b_reset_clears_remember_token_and_ends_session_on_root(): void
+    {
+        $employee = User::factory()->create(['must_change_password' => false]);
+        $session = $this->loginSession($employee);
+        $this->startGuestRequest();
+        $this->actingAs($this->admin())->post('/admin/pegawai/'.$employee->id.'/reset-password')
+            ->assertRedirect('/admin/pegawai');
+
+        $this->startGuestRequest();
+        $this->withCookie(config('session.cookie'), $session)->get('/')->assertRedirect('/login');
+        $this->assertGuest();
+        $this->assertNull($employee->fresh()->remember_token);
+    }
+
+    public function test_phase7b_employee_validation_and_attendance_prevent_data_loss(): void
+    {
+        Storage::fake('local');
+        $employee = User::factory()->create(['username' => 'siti', 'email' => 'siti@example.test']);
+        $employee->attendances()->create(['date' => now()->toDateString()]);
+        $this->actingAs($this->admin());
+        $this->postJson('/admin/pegawai', [
+            'email' => $employee->email, 'unit_id' => 123456, 'employee_type_id' => 123456,
+        ] + $this->accountFields('SITI'))->assertUnprocessable()
+            ->assertJsonValidationErrors(['username', 'email', 'unit_id', 'employee_type_id']);
+        $this->post('/admin/pegawai/'.$employee->id.'/wajah', [
+            'face_descriptor' => array_fill(0, 128, 0),
+            'reference_photo' => UploadedFile::fake()->create('teks.jpg', 1, 'text/plain'),
+        ], ['Accept' => 'application/json'])->assertUnprocessable()->assertJsonValidationErrors('reference_photo');
+        $this->delete('/admin/pegawai/'.$employee->id)->assertSessionHasErrors('pegawai');
+        $this->assertModelExists($employee);
+        $this->assertDatabaseCount('attendances', 1);
+        $this->assertSame([], Storage::disk('local')->allFiles());
+    }
+
+    public function test_phase7b_employee_mobile_unit_label_has_a_separator(): void
+    {
+        $admin = $this->admin();
+        $unit = Unit::create(['name' => 'Sekretariat']);
+        User::factory()->create(['unit_id' => $unit->id]);
+
+        $this->actingAs($admin)->get('/admin/pegawai')->assertOk()
+            ->assertSee('<span class="mobile-label">Unit kerja: </span>Sekretariat', false)
+            ->assertSee('<span class="mobile-label">Unit kerja: </span>-', false);
+    }
+
     public function test_v7_invalid_create_reopens_only_its_drawer_with_old_input(): void
     {
         $employee = User::factory()->create(['username' => 'budi']);
@@ -190,6 +303,8 @@ class AdminAccountTest extends TestCase
             $this->patchJson('/admin/pegawai/'.$admin->id, $change)->assertUnprocessable()
                 ->assertJsonPath('errors.role.0', 'Minimal satu akun administrator harus tetap aktif.');
         }
+        $this->deleteJson('/admin/pegawai/'.$admin->id)->assertUnprocessable()
+            ->assertJsonPath('errors.role.0', 'Minimal satu akun administrator harus tetap aktif.');
         $this->assertSame(1, User::where('role', 'admin')->where('is_active', true)->count());
         $this->assertDatabaseHas('users', ['id' => $admin->id, 'role' => 'admin', 'is_active' => true]);
     }

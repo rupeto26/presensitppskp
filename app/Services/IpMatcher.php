@@ -38,4 +38,17 @@ class IpMatcher
 
         return false;
     }
+
+    public function sameRange(string $cidr, string $other): bool
+    {
+        $range = $this->normalize($other);
+        if ($range === null) {
+            return false;
+        }
+
+        [$address, $prefix] = explode('/', $cidr);
+
+        return $prefix === explode('/', $range)[1]
+            && (str_contains($address, ':') ? IpUtils::checkIp6($address, $range) : IpUtils::checkIp4($address, $range));
+    }
 }

@@ -216,10 +216,12 @@ class AdminPresensiTest extends TestCase
     {
         $office = Office::create($this->officeFields());
         foreach (['1.2.3.4' => '1.2.3.4/32', '1.2.3.5/32' => '1.2.3.5/32', '10.0.0.0/8' => '10.0.0.0/8', '10.1.2.3/8' => '10.1.2.3/8', '2001:db8::/32' => '2001:db8::/32', '::1/128' => '::1/128', '2001:0DB9::4' => '2001:db9::4/128'] as $input => $stored) {
+            if ($input === '10.1.2.3/8') {
+                $office->ips()->where('cidr', '10.0.0.0/8')->delete();
+            }
             $this->post('/admin/ip-kantor', ['cidr' => $input, 'office_id' => $office->id, 'label' => 'Uji'])->assertRedirect('/admin/ip-kantor')->assertSessionHasNoErrors();
             $this->assertDatabaseHas('office_ips', ['office_id' => $office->id, 'cidr' => $stored]);
         }
-        $office->ips()->where('cidr', '10.0.0.0/8')->delete();
         $this->withServerVariables(['REMOTE_ADDR' => '10.100.2.3']);
         $this->recordAt(8)->assertOk()->assertJsonPath('attendance.in_ip_is_office', true);
         $this->withServerVariables(['REMOTE_ADDR' => '2001:db8::9']);
@@ -246,6 +248,30 @@ class AdminPresensiTest extends TestCase
         $this->post('/admin/ip-kantor', ['cidr' => '1.2.3.4', 'office_id' => $other->id] + $base)
             ->assertRedirect('/admin/ip-kantor')->assertSessionHasNoErrors();
         $this->assertDatabaseCount('office_ips', 2);
+    }
+
+    public function test_phase7b_equivalent_subnets_cannot_duplicate_legacy_ranges(): void
+    {
+        $office = Office::create($this->officeFields());
+        $other = Office::create($this->officeFields());
+        foreach (['192.0.2.5/25' => '192.0.2.100/25', '2001:db8:12:0:7000::1/65' => '2001:db8:12:0:1000::2/65'] as $legacy => $equivalent) {
+            $range = $office->ips()->create(['cidr' => $legacy, 'label' => 'Lama']);
+            $this->postJson('/admin/ip-kantor', ['office_id' => $office->id, 'label' => 'Uji', 'cidr' => $equivalent])
+                ->assertUnprocessable()->assertJsonValidationErrors('cidr');
+            $this->patchJson('/admin/ip-kantor/'.$range->id, ['office_id' => $office->id, 'label' => 'Uji', 'cidr' => $equivalent])
+                ->assertRedirect('/admin/ip-kantor');
+            $this->postJson('/admin/ip-kantor', ['office_id' => $other->id, 'label' => 'Uji', 'cidr' => $equivalent])
+                ->assertRedirect('/admin/ip-kantor');
+        }
+        $this->assertDatabaseCount('office_ips', 4);
+    }
+
+    public function test_phase7b_invalid_settings_reset_preserves_safe_list_redirect(): void
+    {
+        app(SettingService::class)->update(['jam_masuk' => '07:30', 'jam_batas_masuk_keluar' => '08:00']);
+        $this->from('https://example.test/admin/setting')->delete('/admin/setting/jam_masuk')
+            ->assertRedirect('/admin/setting')->assertSessionHasErrors('jam_batas_masuk_keluar');
+        $this->assertSame('07:30', app(SettingService::class)->all()['jam_masuk']);
     }
 
     public function test_I04_deleted_ip_is_outside_on_next_attendance(): void

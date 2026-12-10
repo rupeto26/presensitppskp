@@ -11,9 +11,10 @@ use App\Http\Middleware\RequireChangedPassword;
 use App\Http\Middleware\RequireEmployee;
 use Illuminate\Support\Facades\Route;
 
-Route::get('/', fn () => redirect()->route(auth()->user()?->role === 'admin' ? 'rekap.index' : 'presensi.show'));
+Route::get('/', fn () => redirect()->route(auth()->user()?->role === 'admin' ? 'rekap.index' : 'presensi.show'))
+    ->middleware('auth.session');
 
-Route::middleware('guest')->group(function () {
+Route::middleware(['auth.session', 'guest'])->group(function () {
     Route::view('/login', 'auth.login')->name('login');
     Route::post('/login', [AuthController::class, 'login']);
 });

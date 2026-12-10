@@ -11,6 +11,21 @@ class AuthenticationTest extends TestCase
 {
     use RefreshDatabase;
 
+    public function test_phase7b_bcrypt_limit_is_measured_in_bytes(): void
+    {
+        $employee = User::factory()->create();
+        $long = str_repeat('é', 37);
+        $this->postJson('/login', ['username' => $employee->username, 'password' => $long])
+            ->assertUnprocessable();
+        $this->actingAs($employee)->postJson('/ganti-password', [
+            'password' => $long, 'password_confirmation' => $long,
+        ])->assertUnprocessable()->assertJsonValidationErrors('password');
+        $limit = str_repeat('é', 36);
+        $this->post('/ganti-password', ['password' => $limit, 'password_confirmation' => $limit])
+            ->assertRedirect('/presensi');
+        $this->assertTrue(Hash::check($limit, $employee->fresh()->password));
+    }
+
     public function test_A01_login_password_change_and_landing_follow_the_account_role(): void
     {
         foreach (['admin' => '/rekap', 'pegawai' => '/presensi'] as $role => $destination) {
