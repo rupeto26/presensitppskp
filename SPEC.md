@@ -1,0 +1,99 @@
+# Spesifikasi Aplikasi Presensi
+
+Aplikasi presensi kehadiran pegawai (programmer dan jenis pekerja lain) dengan verifikasi wajah, lokasi GPS, dan IP. Target deploy: **Rumahweb shared hosting cPanel** (PHP 8.3, MySQL, tanpa Python, tanpa Node di server, tanpa queue worker permanen).
+
+## Stack
+
+- Laravel 13, PHP 8.3, MySQL 8 (lokal: Laragon, database `presensi`, user `root` tanpa password).
+- Timezone `Asia/Jakarta` (sudah diset di `config/app.php` lewat `APP_TIMEZONE`). Locale `id`.
+- Blade untuk view. Aset frontend dibangun lokal (Vite) lalu folder `public/build` ikut di-upload; server tidak menjalankan npm.
+- Excel: `phpoffice/phpspreadsheet` (sudah terpasang). Jangan tambah paket composer/npm lain tanpa alasan tertulis di laporan.
+- Deteksi wajah: library JS di browser (fase UI). Server hanya membandingkan vektor wajah.
+
+## Peran
+
+- `admin`: kelola semua data, lihat semua rekap.
+- `pegawai`: presensi, ganti password, lihat rekap miliknya sendiri.
+
+## Data (migrasi)
+
+- `units` (unit kerja): id, name, timestamps.
+- `employee_types` (jabatan/tipe pegawai, mis. PNS, PPPK, Programmer, Kontrak): id, name, timestamps. Dikelola admin, jangan di-hardcode.
+- `users` (ubah tabel bawaan): tambah `username` (unik, dipakai login), `nik` (nullable, unik, tepat 16 digit, disimpan sebagai string), `unit_id`, `employee_type_id` (nullable FK), `role` (`admin|pegawai`), `must_change_password` (bool, default true), `is_active` (bool), `reference_photo_path` (nullable), `face_descriptor` (json nullable, 128 float). `email` jadi nullable.
+- `offices` (lokasi kantor): id, name, latitude (decimal 10,7), longitude (decimal 10,7), radius_m (int), is_active, timestamps.
+- `office_ips`: id, office_id, cidr (string, contoh `103.10.20.30/32` atau `103.10.20.0/24`, IPv4 dan IPv6), label, timestamps.
+- `attendances`: id, user_id, date (date), unik (user_id, date). Untuk tiap sisi `in_` dan `out_`: `*_at` (datetime), `*_latitude`, `*_longitude`, `*_accuracy_m`, `*_distance_m`, `*_office_id` (FK nullable, kantor terdekat), `*_ip`, `*_ip_is_office` (bool), `*_mode` (`WFO|WFH`), `*_photo_path`, `*_face_distance` (float), `*_note` (text nullable). Plus `late_minutes` (int nullable), `early_leave_minutes` (int nullable), timestamps.
+- `settings`: key (primary), value. Default via seeder:
+  - `jam_masuk` = `08:15` (setelah ini presensi masuk dihitung terlambat)
+  - `jam_pulang` = `17:00` (sebelum ini presensi keluar dihitung pulang cepat)
+  - `jam_batas_masuk_keluar` = `12:00` (presensi sebelum jam ini = Masuk, sesudahnya = Keluar)
+  - `face_threshold` = `0.5` (jarak euclidean maksimum agar wajah dianggap cocok)
+  - `max_gps_accuracy_m` = `150` (akurasi GPS lebih buruk dari ini ditolak)
+  - `wfh_allowed` = `1` (jika 0, presensi di luar radius ditolak)
+
+## Aturan login
+
+- Login pakai `username` + password. Password default akun baru dan hasil reset adalah `12345678` (disimpan hash, cast `hashed`).
+- `must_change_password = true` memaksa pegawai ke halaman ganti password sebelum bisa memakai fitur lain (middleware). Password baru minimal 8 karakter, tidak boleh `12345678`, wajib konfirmasi.
+- Throttle: 5 kali gagal per username+IP, kunci 60 detik (RateLimiter).
+- Akun `is_active = false` tidak bisa login.
+- Admin bisa reset password pegawai ke `12345678` (set `must_change_password = true`).
+- Seeder membuat 1 admin: username `admin`, password `12345678`, must_change_password true.
+
+## Aturan presensi
+
+Endpoint `POST /presensi` menerima: latitude, longitude, accuracy, face_descriptor (array 128 float), snapshot (gambar JPEG base64 atau file, maks 500 KB), dan flag konfirmasi `confirm_overwrite`.
+
+1. IP diambil **di server** dari `$request->ip()`. Jangan percaya header `X-Forwarded-For` kecuali TrustProxies dikonfigurasi eksplisit lewat env `TRUSTED_PROXIES` (default kosong). IP dicocokkan ke semua `office_ips.cidr` (dukung IPv4 dan IPv6).
+2. Tolak jika akurasi GPS > `max_gps_accuracy_m`.
+3. Hitung jarak haversine (meter, dibulatkan) ke setiap kantor aktif, ambil yang terdekat.
+4. Mode: `WFO` jika jarak <= radius kantor terdekat. Selain itu `WFH` (ditolak bila `wfh_allowed = 0`). Jika GPS di dalam radius tapi IP bukan kantor, atau IP kantor tapi GPS di luar radius, presensi tetap disimpan dengan catatan otomatis di `*_note` (contoh: "GPS di area kantor, IP bukan jaringan kantor").
+5. Wajah: tolak jika user belum punya `face_descriptor` referensi. Hitung jarak euclidean descriptor masuk vs referensi; tolak jika > `face_threshold`. Simpan jaraknya.
+6. Sisi presensi: jam sekarang < `jam_batas_masuk_keluar` maka sisi `in`, selain itu `out`.
+7. Jika sisi itu sudah terisi hari ini dan `confirm_overwrite` tidak true, jangan simpan: balas status 409 JSON berisi data presensi lama (jam, mode, jarak, kantor) dan data yang akan disimpan, supaya UI bisa menampilkan dialog "Anda telah melakukan Presensi Masuk pukul ... Apakah anda mau melakukan presensi kembali?". Dengan `confirm_overwrite = true`, timpa.
+8. `late_minutes` = selisih menit jika `in_at` > `jam_masuk`, `early_leave_minutes` = selisih menit jika `out_at` < `jam_pulang`. Hitung ulang saat ditimpa.
+9. Snapshot disimpan di `storage/app/private/attendance/{Y}/{m}/...` (bukan public). Admin melihatnya lewat route yang dicek otorisasinya.
+10. Jam kerja di rekap = `out_at - in_at` (format HH:MM:SS), `00:00:00` jika salah satu kosong.
+
+Endpoint `GET /presensi/status` mengembalikan data presensi hari ini milik user dan data lokasi kantor aktif (untuk peta), tanpa membocorkan daftar CIDR IP.
+
+## Pendaftaran wajah
+
+Admin mengunggah foto referensi pegawai. Descriptor dibuat di browser admin dari foto itu lalu dikirim ke `POST /admin/pegawai/{id}/wajah` (validasi: tepat 128 angka float). Fase backend cukup menyiapkan endpoint dan validasinya.
+
+## Rekap
+
+`GET /rekap` dengan filter unit, tipe pegawai, pegawai, periode (tanggal awal-akhir, maks 93 hari). Pegawai biasa hanya melihat datanya sendiri (filter dipaksa di server). Kolom seperti screenshot: NIK, nama, unit, tanggal, Masuk (waktu, lokasi, jarak, IP Kantor/Luar, catatan), Keluar (sama), jam kerja, keterangan (Terlambat X menit, Pulang cepat X menit, Tidak presensi keluar).
+
+`GET /rekap/unduh` membuat .xlsx dengan kolom yang sama. `GET /rekap/unduh-lengkap` menambah koordinat, akurasi, IP mentah, jarak wajah.
+
+## Kualitas
+
+- Semua logika inti di service class yang bisa dites (`app/Services`): GeoService (haversine), IpMatcher (CIDR v4/v6), FaceMatcher (euclidean), AttendanceService (alur di atas), SettingService (cache setting).
+- Feature test (PHPUnit, database sqlite in-memory di phpunit.xml boleh) untuk: login + throttle + paksa ganti password, cocok CIDR, haversine, alur presensi masuk/keluar/konfirmasi timpa/terlambat/pulang cepat, tolak wajah tidak cocok, tolak akurasi buruk, otorisasi rekap pegawai vs admin.
+- Komentar kode hanya untuk menjelaskan alasan yang tidak terlihat dari kode. Tidak ada em dash di teks.
+- Semua teks yang dilihat pengguna dalam Bahasa Indonesia.
+
+## Retensi foto presensi (ditambahkan 2026-12-10)
+
+Foto presensi (snapshot `in_photo_path` / `out_photo_path`) disimpan di disk privat, bukan di database; database hanya menyimpan path. Foto dihapus otomatis tiap bulan:
+
+- Setting admin baru `photo_retention_months` (bilangan bulat 1 sampai 24, default **1**), label "Simpan foto presensi (bulan)". Divalidasi atomik bersama setting lain.
+- Perintah `php artisan presensi:prune-photos` menghapus file foto presensi yang tanggal presensinya (`attendances.date`) sebelum tanggal 1 bulan (bulan berjalan dikurangi `photo_retention_months`). Contoh default 1, dijalankan 1 Januari 2027: foto sebelum 1 Desember 2026 dihapus, foto Desember 2026 dan Januari 2027 tetap ada.
+- Setelah file dihapus, kolom path di-set null dan kolom baru `photos_pruned_at` (datetime nullable) diisi. Data presensi lain (waktu, lokasi, skor risiko, jarak wajah) TIDAK dihapus.
+- File yang sudah tidak ada di disk tetap membuat path di-set null tanpa error. Folder bulan yang kosong ikut dihapus.
+- Opsi `--dry-run` hanya melaporkan jumlah foto dan ukuran yang akan dihapus.
+- Jadwal: `routes/console.php` menjadwalkan perintah ini setiap tanggal 1 pukul 01:00 Asia/Jakarta (`monthlyOn(1, '01:00')`), dengan `withoutOverlapping()`. Di Rumahweb dijalankan lewat cron cPanel `* * * * * php /home/<user>/<app>/artisan schedule:run`.
+- Setiap run dicatat ke log Laravel: jumlah foto dihapus, ukuran, batas tanggal.
+- Rekap admin: jika foto sudah dihapus, tautan "Lihat foto" diganti teks "Foto dihapus (retensi)". Route foto mengembalikan 404 untuk path null.
+- Foto referensi wajah pegawai (`reference_photo_path`) TIDAK pernah dihapus oleh perintah ini.
+- Halaman Pengaturan menampilkan keterangan di bawah field: "Foto presensi lebih lama dari batas ini dihapus otomatis tiap tanggal 1. Unduh rekap dulu jika perlu arsip."
+
+## Peran admin tidak melakukan presensi (keputusan pemilik 2026-12-10)
+
+Admin adalah pengelola, bukan pegawai yang presensi.
+- Menu "Presensi Daring" tidak tampil untuk `role=admin`. Setelah login (dan setelah ganti password wajib), admin diarahkan ke Rekap Presensi; pegawai tetap ke Presensi Daring.
+- Route halaman presensi dan `POST /presensi` mengembalikan 403 untuk admin (server, bukan hanya menu).
+- Admin tidak muncul sebagai pilihan di filter "Pegawai" pada rekap dan tidak ikut di unduhan Excel kecuali punya data presensi lama (data lama tetap ditampilkan, tidak dihapus).
+- Form pegawai: saat role diubah menjadi admin, bagian "Daftarkan wajah referensi" tidak ditampilkan untuk admin; wajah referensi yang sudah ada tidak dihapus.
+- Beranda/landing (`/`) mengarah sesuai peran.

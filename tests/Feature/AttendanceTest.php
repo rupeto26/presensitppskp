@@ -1,0 +1,211 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Models\Attendance;
+use App\Models\Office;
+use App\Models\User;
+use App\Services\GeoService;
+use App\Services\IpMatcher;
+use App\Services\SettingService;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\Storage;
+use Tests\TestCase;
+
+class AttendanceTest extends TestCase
+{
+    use RefreshDatabase;
+
+    public function test_A02_admin_cannot_open_or_submit_attendance(): void
+    {
+        Storage::fake('local');
+        $admin = $this->employee();
+        $admin->update([
+            'role' => 'admin',
+            'reference_photo_path' => UploadedFile::fake()->image('wajah.jpg')->store('reference-photos', 'local'),
+        ]);
+
+        $this->actingAs($admin);
+        foreach ([false, true] as $mustChangePassword) {
+            $admin->update(['must_change_password' => $mustChangePassword]);
+            $this->get('/presensi')->assertForbidden();
+            $this->postJson('/presensi', $this->payload())->assertForbidden();
+        }
+        $this->assertDatabaseCount('attendances', 0);
+    }
+
+    public function test_attendance_page_requires_a_reference_descriptor_to_start(): void
+    {
+        Storage::fake('local');
+        $employee = $this->employee();
+        $employee->update([
+            'face_descriptor' => null,
+            'reference_photo_path' => UploadedFile::fake()->image('wajah.jpg')->store('reference-photos', 'local'),
+        ]);
+
+        $this->actingAs($employee)->get('/presensi')->assertOk()
+            ->assertSeeText('Wajah referensi belum didaftarkan. Hubungi admin.')
+            ->assertDontSee('id="attendance"', false);
+
+        $employee->update(['face_descriptor' => array_fill(0, 128, 0)]);
+
+        $this->get('/presensi')->assertOk()
+            ->assertSee('id="attendance"', false)
+            ->assertDontSeeText('Wajah referensi belum didaftarkan. Hubungi admin.');
+    }
+
+    public function test_haversine_and_cidr_handle_known_distances_and_both_address_families(): void
+    {
+        $geo = app(GeoService::class);
+        $this->assertSame(0, $geo->distance(-6.2, 106.8, -6.2, 106.8));
+        $this->assertSame(111195, $geo->distance(0, 0, 0, 1));
+        $this->assertSame(22239, $geo->distance(0, 179.9, 0, -179.9));
+
+        $ips = app(IpMatcher::class);
+        $ranges = ['192.0.2.0/24', '198.51.100.22/32', '2001:db8:4::/48', '2001:db8:5::4/128'];
+        foreach (['192.0.2.255', '198.51.100.22', '2001:db8:4::a', '2001:db8:5::4'] as $ip) {
+            $this->assertTrue($ips->matches($ip, $ranges));
+        }
+        foreach (['192.0.3.0', '198.51.100.23', '2001:db8:5::5'] as $ip) {
+            $this->assertFalse($ips->matches($ip, $ranges));
+        }
+        $this->assertFalse($ips->isCidr('192.0.2.0/33'));
+        $this->assertFalse($ips->isCidr('2001:db8::/129'));
+        $this->assertTrue($ips->matches('2001:db8::b', ['::/0']));
+    }
+
+    public function test_arrival_departure_and_confirmed_overwrites_recalculate_and_replace_snapshots(): void
+    {
+        Storage::fake('local');
+        $employee = $this->employee();
+        $office = Office::create(['name' => 'Kantor pusat', 'latitude' => -6.2, 'longitude' => 106.8, 'radius_m' => 100]);
+        $office->ips()->create(['cidr' => '203.0.113.0/24', 'label' => 'Jaringan']);
+        Office::create(['name' => 'Kantor jauh', 'latitude' => -6.55, 'longitude' => 106.8, 'radius_m' => 100000]);
+        Office::create(['name' => 'Kantor tutup', 'latitude' => -6.2, 'longitude' => 106.8, 'radius_m' => 500, 'is_active' => false]);
+        $this->actingAs($employee)->withServerVariables(['REMOTE_ADDR' => '192.0.2.4'])->withHeader('X-Forwarded-For', '203.0.113.9');
+
+        $this->travelTo(now()->setDate(2026, 12, 10)->setTime(8, 30));
+        $this->postJson('/presensi', $this->payload())->assertOk()->assertJsonPath('side', 'in')
+            ->assertJsonPath('attendance.in_mode', 'WFO')->assertJsonPath('attendance.in_office_id', $office->id)
+            ->assertJsonPath('attendance.late_minutes', 15)
+            ->assertJsonPath('attendance.in_note', 'GPS di area kantor, IP bukan jaringan kantor.');
+        $attendance = Attendance::sole();
+        $first = $attendance->in_photo_path;
+        $this->assertSame('192.0.2.4', $attendance->in_ip);
+        Storage::disk('local')->assertExists($first);
+
+        $this->travel(10)->minutes();
+        $this->postJson('/presensi', $this->payload())->assertConflict()
+            ->assertJsonPath('existing.at', '2026-12-10 08:30:00')
+            ->assertJsonPath('existing.office', 'Kantor pusat')
+            ->assertJsonPath('pending.at', '2026-12-10 08:40:00')
+            ->assertJsonPath('pending.ip_is_office', false)
+            ->assertJsonPath('pending.distance_m', 0);
+        $this->assertSame([$first], Storage::disk('local')->allFiles());
+        $this->postJson('/presensi', $this->payload(['confirm_overwrite' => true]))->assertOk()
+            ->assertJsonPath('attendance.late_minutes', 25);
+        Storage::disk('local')->assertMissing($first);
+
+        $this->travelTo(now()->setTime(12, 0));
+        $this->withServerVariables(['REMOTE_ADDR' => '203.0.113.9']);
+        $this->postJson('/presensi', $this->payload(['latitude' => -6.3]))->assertOk()
+            ->assertJsonPath('side', 'out')->assertJsonPath('attendance.out_mode', 'WFH')
+            ->assertJsonPath('attendance.out_office_id', $office->id)
+            ->assertJsonPath('attendance.out_note', 'IP jaringan kantor, GPS di luar area kantor.')
+            ->assertJsonPath('attendance.early_leave_minutes', 300);
+
+        $this->travelTo(now()->setTime(17, 1));
+        $this->postJson('/presensi', $this->payload(['confirm_overwrite' => true]))->assertOk()
+            ->assertJsonPath('attendance.early_leave_minutes', 0);
+        $this->assertSame('08:21:00', Attendance::sole()->workDuration());
+        $this->get('/presensi/status')->assertOk()->assertJsonCount(2, 'offices')
+            ->assertJsonPath('attendance.id', $attendance->id)
+            ->assertJsonMissingPath('attendance.in_photo_path')->assertDontSee('203.0.113.0/24');
+        $this->get(route('presensi.snapshot', [$attendance, 'in']))->assertForbidden();
+        $this->get(route('presensi.snapshot', [9999, 'in']))->assertForbidden();
+
+        $this->flushSession();
+        $this->actingAs(User::factory()->create(['role' => 'admin', 'must_change_password' => false]))
+            ->get(route('presensi.snapshot', [$attendance, 'in']))->assertOk()->assertHeader('Content-Type', 'image/jpeg');
+    }
+
+    public function test_rejects_bad_accuracy_wrong_face_missing_reference_and_wfh_disabled(): void
+    {
+        Storage::fake('local');
+        $employee = $this->employee();
+        $this->actingAs($employee);
+        $this->postJson('/presensi', $this->payload(['accuracy' => 151]))
+            ->assertUnprocessable()->assertJsonValidationErrors('accuracy');
+        $this->postJson('/presensi', $this->payload(['face_descriptor' => array_fill(0, 128, 0.1)]))
+            ->assertUnprocessable()->assertJsonValidationErrors('face_descriptor');
+        $this->postJson('/presensi', $this->payload(['snapshot' => base64_encode('bukan JPEG')]))
+            ->assertUnprocessable()->assertJsonValidationErrors('snapshot');
+        $employee->update(['face_descriptor' => null]);
+        $this->postJson('/presensi', $this->payload())
+            ->assertUnprocessable()->assertJsonValidationErrors('face_descriptor');
+        $employee->update(['face_descriptor' => array_fill(0, 128, 0)]);
+        app(SettingService::class)->update(['wfh_allowed' => false]);
+        $this->postJson('/presensi', $this->payload())
+            ->assertUnprocessable()->assertJsonValidationErrors('latitude');
+        $this->assertDatabaseCount('attendances', 0);
+        $this->assertSame([], Storage::disk('local')->allFiles());
+    }
+
+    public function test_removed_form_endpoint_returns_not_found(): void
+    {
+        $this->actingAs($this->employee())->post('/presensi/form')->assertNotFound();
+    }
+
+    public function test_attendance_requires_location_samples(): void
+    {
+        $this->actingAs($this->employee());
+        $payload = $this->payload();
+        unset($payload['samples']);
+        $this->postJson('/presensi', $payload)->assertUnprocessable()->assertJsonValidationErrors('samples');
+    }
+
+    public function test_attendance_requires_client_timezone(): void
+    {
+        $this->actingAs($this->employee());
+        $payload = $this->payload();
+        unset($payload['client_timezone']);
+        $this->postJson('/presensi', $payload)->assertUnprocessable()->assertJsonValidationErrors('client_timezone');
+    }
+
+    public function test_forwarded_ip_is_used_only_for_an_explicitly_trusted_proxy(): void
+    {
+        Storage::fake('local');
+        config(['trustedproxy.proxies' => ['192.0.2.4']]);
+        $this->actingAs($this->employee())->withServerVariables(['REMOTE_ADDR' => '192.0.2.4']);
+        $this->withHeader('X-Forwarded-For', '2001:db8::7')->post('/presensi', $this->payload())
+            ->assertOk()->assertJsonStructure(['attendance']);
+        $attendance = Attendance::sole();
+        $this->assertSame('2001:db8::7', $attendance->in_ip ?? $attendance->out_ip);
+    }
+
+    private function employee(): User
+    {
+        return User::factory()->create([
+            'must_change_password' => false,
+            'face_descriptor' => array_fill(0, 128, 0),
+        ]);
+    }
+
+    private function payload(array $overrides = []): array
+    {
+        return array_replace([
+            'latitude' => -6.2,
+            'longitude' => 106.8,
+            'client_timezone' => 'Asia/Jakarta',
+            'samples' => array_map(fn ($ts) => [
+                'lat' => $overrides['latitude'] ?? -6.2,
+                'lng' => $overrides['longitude'] ?? 106.8,
+                'accuracy' => $overrides['accuracy'] ?? 20,
+                'ts' => $ts,
+            ], [1000, 4000, 9000]),
+            'face_descriptor' => array_fill(0, 128, 0),
+            'snapshot' => 'data:image/jpeg;base64,'.base64_encode(UploadedFile::fake()->image('foto.jpg')->getContent()),
+        ], $overrides);
+    }
+}

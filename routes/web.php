@@ -1,0 +1,68 @@
+<?php
+
+use App\Http\Controllers\AdminCatalogController;
+use App\Http\Controllers\AdminEmployeeController;
+use App\Http\Controllers\AdminSettingController;
+use App\Http\Controllers\AttendanceController;
+use App\Http\Controllers\AuthController;
+use App\Http\Controllers\ReportController;
+use App\Http\Middleware\RequireAdmin;
+use App\Http\Middleware\RequireChangedPassword;
+use App\Http\Middleware\RequireEmployee;
+use Illuminate\Support\Facades\Route;
+
+Route::get('/', fn () => redirect()->route(auth()->user()?->role === 'admin' ? 'rekap.index' : 'presensi.show'));
+
+Route::middleware('guest')->group(function () {
+    Route::view('/login', 'auth.login')->name('login');
+    Route::post('/login', [AuthController::class, 'login']);
+});
+
+Route::middleware('auth')->group(function () {
+    Route::post('/logout', [AuthController::class, 'logout'])->name('logout');
+
+    Route::middleware('auth.session')->group(function () {
+        Route::view('/ganti-password', 'auth.password')->name('password.edit');
+        Route::post('/ganti-password', [AuthController::class, 'changePassword'])->name('password.update');
+
+        Route::middleware([RequireEmployee::class, RequireChangedPassword::class])->group(function () {
+            Route::get('/presensi', [AttendanceController::class, 'show'])->name('presensi.show');
+            Route::post('/presensi', [AttendanceController::class, 'store'])->name('presensi.store');
+        });
+
+        Route::middleware(RequireChangedPassword::class)->group(function () {
+            Route::get('/beranda', [AttendanceController::class, 'home'])->name('beranda');
+            Route::view('/profil', 'profil')->name('profil');
+            Route::get('/foto-referensi/{user}', [AttendanceController::class, 'referencePhoto'])->name('reference.photo');
+            Route::get('/presensi/status', [AttendanceController::class, 'status'])->name('presensi.status');
+            Route::get('/rekap', [ReportController::class, 'index'])->name('rekap.index');
+            Route::get('/rekap/unduh', [ReportController::class, 'download'])->name('rekap.download');
+            Route::get('/rekap/unduh-lengkap', [ReportController::class, 'downloadDetailed'])->name('rekap.downloadDetailed');
+
+            Route::middleware(RequireAdmin::class)->group(function () {
+                Route::get('/presensi/{attendance}/snapshot/{side}', [AttendanceController::class, 'snapshot'])
+                    ->whereNumber('attendance')->whereIn('side', ['in', 'out'])->name('presensi.snapshot');
+
+                Route::prefix('admin')->name('admin.')->group(function () {
+                    Route::get('/pegawai', [AdminEmployeeController::class, 'index'])->name('employees.index');
+                    Route::post('/pegawai', [AdminEmployeeController::class, 'store'])->name('employees.store');
+                    Route::patch('/pegawai/{employee}', [AdminEmployeeController::class, 'update'])->name('employees.update');
+                    Route::delete('/pegawai/{employee}', [AdminEmployeeController::class, 'destroy'])->name('employees.destroy');
+                    Route::post('/pegawai/{employee}/reset-password', [AdminEmployeeController::class, 'resetPassword'])->name('employees.reset');
+                    Route::post('/pegawai/{employee}/wajah', [AdminEmployeeController::class, 'face'])->name('employees.face');
+
+                    Route::get('/setting', [AdminSettingController::class, 'index'])->name('settings.index');
+                    Route::match(['post', 'patch'], '/setting', [AdminSettingController::class, 'update'])->name('settings.update');
+                    Route::delete('/setting/{key}', [AdminSettingController::class, 'destroy'])->name('settings.destroy');
+
+                    Route::prefix('{catalog}')->whereIn('catalog', ['unit', 'tipe-pegawai', 'kantor', 'ip-kantor'])->group(function () {
+                        Route::get('/', [AdminCatalogController::class, 'index'])->name('catalog.index');
+                        Route::post('/', [AdminCatalogController::class, 'store'])->name('catalog.store');
+                        Route::patch('/{record}', [AdminCatalogController::class, 'update'])->whereNumber('record')->name('catalog.update');
+                        Route::delete('/{record}', [AdminCatalogController::class, 'destroy'])->whereNumber('record')->name('catalog.destroy');
+                    });
+                });
+            });
+        });
+    });
+});

@@ -1,0 +1,146 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Models\EmployeeType;
+use App\Models\Unit;
+use App\Models\User;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\Storage;
+use Illuminate\Testing\TestResponse;
+use PhpOffice\PhpSpreadsheet\Cell\DataType;
+use PhpOffice\PhpSpreadsheet\IOFactory;
+use Tests\TestCase;
+
+class ReportTest extends TestCase
+{
+    use RefreshDatabase;
+
+    public function test_A04_employee_filter_excludes_admins_without_attendance(): void
+    {
+        $employee = User::factory()->create(['name' => 'Pegawai Tanpa Presensi']);
+        $admin = User::factory()->create(['role' => 'admin', 'must_change_password' => false]);
+        User::factory()->create(['name' => 'Admin Tanpa Presensi', 'role' => 'admin']);
+
+        $this->actingAs($admin)->get('/rekap')->assertOk()
+            ->assertViewHas('employees', fn ($options) => $options->modelKeys() === [$employee->id])
+            ->assertSeeText($employee->name)->assertDontSeeText('Admin Tanpa Presensi');
+    }
+
+    public function test_A05_promotion_blocks_attendance_and_preserves_history_and_reference(): void
+    {
+        Storage::fake('local');
+        $this->travelTo(now()->setDate(2026, 12, 10));
+        $path = UploadedFile::fake()->image('wajah.jpg')->store('reference-photos', 'local');
+        $descriptor = array_fill(0, 128, 0);
+        $employee = $this->employee('Pegawai Dipromosikan', ['reference_photo_path' => $path, 'face_descriptor' => $descriptor]);
+        $oldAttendance = $employee->attendances()->sole();
+        $admin = User::factory()->create(['role' => 'admin', 'must_change_password' => false]);
+
+        $this->actingAs($admin)->get('/admin/pegawai')->assertOk()->assertSee('data-drawer-open="employee-face-'.$employee->id.'"', false);
+        $this->patch('/admin/pegawai/'.$employee->id, ['role' => 'admin'])->assertRedirect('/admin/pegawai')->assertSessionHasNoErrors();
+        $this->get('/admin/pegawai')->assertOk()->assertDontSee('data-drawer-open="employee-face-'.$employee->id.'"', false);
+
+        $promoted = $employee->fresh();
+        $this->assertSame($path, $promoted->reference_photo_path);
+        $this->assertSame($descriptor, $promoted->face_descriptor);
+        Storage::disk('local')->assertExists($path);
+
+        $this->actingAs($promoted)->get('/presensi')->assertForbidden();
+        $this->postJson('/presensi')->assertForbidden();
+        $this->assertDatabaseCount('attendances', 1);
+
+        $this->get('/rekap')->assertOk()
+            ->assertViewHas('employees', fn ($options) => $options->modelKeys() === [$promoted->id]);
+        $this->get('/rekap?user_id='.$promoted->id)->assertOk()
+            ->assertViewHas('rows', fn ($rows) => $rows->sole()->is($oldAttendance));
+        foreach (['/rekap/unduh', '/rekap/unduh-lengkap'] as $url) {
+            $sheet = $this->readSheet($this->get($url)->assertOk());
+            $this->assertSame($promoted->name, $sheet->getCell('B2')->getValue());
+            $this->assertSame(2, $sheet->getHighestDataRow());
+        }
+    }
+
+    public function test_employees_only_see_and_export_their_own_attendance(): void
+    {
+        $employee = $this->employee('=1+2', ['nik' => '0123456789012345']);
+        $other = $this->employee('Pegawai Lain', ['nik' => '9876543210987654']);
+        $this->actingAs($employee);
+        $query = '?user_id='.$other->id;
+
+        $this->get('/rekap'.$query)->assertOk()->assertSee('=1+2')->assertDontSee('Pegawai Lain')
+            ->assertSeeText('NIK')->assertSeeText($employee->nik)->assertDontSee($other->nik)
+            ->assertSee('Tidak presensi keluar');
+        $this->get('/profil')->assertOk()->assertSeeText($employee->nik)->assertDontSee($other->nik);
+        $this->get('/admin/pegawai?cari='.$other->nik)->assertForbidden();
+        $this->getJson('/presensi/status')->assertOk()->assertJsonStructure(['attendance', 'offices'])
+            ->assertDontSee('"nik"', false)->assertDontSee($employee->nik);
+        $this->assertArrayNotHasKey('nik', $employee->toArray());
+
+        $basic = $this->readSheet($this->get('/rekap/unduh'.$query)->assertDownload('rekap-presensi.xlsx'));
+        $this->assertSame('NIK', $basic->getCell('A1')->getValue());
+        $this->assertSame($employee->nik, $basic->getCell('A2')->getValue());
+        $this->assertSame(DataType::TYPE_STRING, $basic->getCell('A2')->getDataType());
+        $this->assertSame('=1+2', $basic->getCell('B2')->getValue());
+        $this->assertSame(DataType::TYPE_STRING, $basic->getCell('B2')->getDataType());
+        $this->assertSame('00:00:00', $basic->getCell('O2')->getValue());
+        $this->assertSame(2, $basic->getHighestDataRow());
+
+        $detailed = $this->readSheet($this->get('/rekap/unduh-lengkap'.$query)->assertDownload('rekap-presensi-lengkap.xlsx'));
+        $this->assertSame('NIK', $detailed->getCell('A1')->getValue());
+        $this->assertSame($employee->nik, $detailed->getCell('A2')->getValue());
+        $this->assertSame(DataType::TYPE_STRING, $detailed->getCell('A2')->getDataType());
+        $this->assertSame('Alamat IP Masuk', $detailed->getCell('M1')->getValue());
+        $this->assertSame('2001:db8::1', $detailed->getCell('M2')->getValue());
+        $this->assertSame(2, $detailed->getHighestDataRow());
+    }
+
+    public function test_admin_can_filter_all_records_and_is_limited_to_93_days(): void
+    {
+        $this->travelTo(now()->setDate(2026, 4, 3));
+        $unit = Unit::create(['name' => 'Unit A']);
+        $type = EmployeeType::create(['name' => 'Tipe A']);
+        $first = $this->employee('Pegawai Pertama', ['unit_id' => $unit->id, 'employee_type_id' => $type->id]);
+        $second = $this->employee('Pegawai Kedua', ['nik' => '9876543210987654']);
+        $this->actingAs(User::factory()->create(['role' => 'admin', 'must_change_password' => false]));
+
+        $this->get('/rekap')->assertOk()->assertSeeText('Pegawai Pertama')->assertSeeText('Pegawai Kedua')->assertSeeText($second->nik);
+        foreach (['unit_id' => $unit->id, 'employee_type_id' => $type->id, 'user_id' => $first->id] as $filter => $id) {
+            $response = $this->get('/rekap?'.$filter.'='.$id)->assertOk();
+            $response->assertViewHas('rows', fn ($rows) => $rows->total() === 1 && $rows->first()->user_id === $first->id);
+        }
+        $this->get('/rekap?start_date=2026-01-01&end_date=2026-04-03')->assertOk();
+        $this->getJson('/rekap/unduh?start_date=2026-01-01&end_date=2026-04-04')
+            ->assertUnprocessable()->assertJsonValidationErrors('end_date');
+    }
+
+    private function employee(string $name, array $data = []): User
+    {
+        $employee = User::factory()->create($data + [
+            'name' => $name,
+            'must_change_password' => false,
+        ]);
+        $employee->attendances()->create([
+            'date' => now()->toDateString(),
+            'in_at' => now()->setTime(8, 0),
+            'in_mode' => 'WFH',
+            'in_ip' => '2001:db8::1',
+            'in_latitude' => -6.2,
+        ]);
+
+        return $employee;
+    }
+
+    private function readSheet(TestResponse $response)
+    {
+        $file = tempnam(sys_get_temp_dir(), 'presensi-');
+        try {
+            file_put_contents($file, $response->streamedContent());
+
+            return IOFactory::load($file)->getActiveSheet();
+        } finally {
+            unlink($file);
+        }
+    }
+}
