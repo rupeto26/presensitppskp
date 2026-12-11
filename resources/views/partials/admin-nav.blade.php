@@ -1,6 +1,6 @@
 <nav aria-label="Menu utama">
     @foreach (['presensi.show' => ['Presensi Daring', 'face-scan'], 'rekap.index' => ['Rekap Presensi', 'calendar'], 'profil' => ['Profil', 'user']] as $route => [$label, $menuIcon])
-        @continue($adminLayout && $route === 'presensi.show')
+        @continue($adminLayout && in_array($route, ['presensi.show', 'profil'], true))
         <a href="{{ route($route) }}" @if (request()->routeIs($route)) aria-current="page" @endif>
             @include('partials.icon', ['icon' => $menuIcon]) {{ $label }}
         </a>

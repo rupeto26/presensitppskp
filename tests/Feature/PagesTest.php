@@ -145,6 +145,29 @@ class PagesTest extends TestCase
         $this->actingAs($admin)->get('/rekap')->assertOk()->assertDontSeeText('Presensi Daring');
     }
 
+    public function test_sidebar_only_offers_profile_to_employees(): void
+    {
+        $admin = User::factory()->create(['role' => 'admin', 'must_change_password' => false]);
+        $employee = User::factory()->create(['must_change_password' => false]);
+        $profileLink = '//a[@href="'.route('profil').'"]';
+        $sidebar = '//nav[@aria-label="Menu utama"]';
+
+        $response = $this->actingAs($admin)->get('/rekap')->assertOk();
+        $document = new DOMDocument;
+        $document->loadHTML('<?xml encoding="UTF-8">'.$response->getContent(), LIBXML_NOERROR | LIBXML_NOWARNING);
+        $xpath = new DOMXPath($document);
+
+        $this->assertCount(1, $xpath->query($sidebar));
+        $this->assertCount(1, $xpath->query('//details[@class="account-menu"]'.$profileLink.'[normalize-space()="Profil"]'));
+        $this->assertCount(0, $xpath->query($sidebar.$profileLink), 'Sidebar admin masih memuat tautan Profil.');
+
+        $response = $this->actingAs($employee)->get('/presensi')->assertOk();
+        $document = new DOMDocument;
+        $document->loadHTML('<?xml encoding="UTF-8">'.$response->getContent(), LIBXML_NOERROR | LIBXML_NOWARNING);
+        $xpath = new DOMXPath($document);
+        $this->assertCount(1, $xpath->query($sidebar.$profileLink.'[normalize-space()="Profil"]'));
+    }
+
     public function test_login_and_home_display_institutional_branding(): void
     {
         $login = $this->get('/login');
