@@ -47,7 +47,7 @@ class LocationRiskTest extends TestCase
         $this->assertSame(40, Attendance::sole()->in_risk_score);
 
         $this->withServerVariables(['REMOTE_ADDR' => '192.0.2.9']);
-        $this->postJson('/presensi', $this->payload() + ['confirm_overwrite' => true])->assertOk();
+        $this->postJson('/presensi', $this->payload() + ['confirm_overwrite' => true, 'confirm_target' => today()->toDateString().':in'])->assertOk();
         $this->assertSame([], Attendance::sole()->in_risk_flags);
         $this->assertRisk([], 0, atOffice: false, officeIp: false);
         $this->assertRisk([], 0, atOffice: false, officeIp: true);
@@ -84,7 +84,8 @@ class LocationRiskTest extends TestCase
 
         $this->withServerVariables(['REMOTE_ADDR' => '192.0.2.9']);
         foreach ([[$identical[0]], $identical] as $samples) {
-            $this->postJson('/presensi', $this->payload(['samples' => $samples, 'confirm_overwrite' => true]))->assertOk();
+            $this->postJson('/presensi', $this->payload(['samples' => $samples, 'confirm_overwrite' => true,
+                'confirm_target' => today()->toDateString().':in']))->assertOk();
             $this->assertSame(0, $today()->in_risk_score);
             $this->assertSame([], $today()->in_risk_flags);
         }
@@ -158,6 +159,7 @@ class LocationRiskTest extends TestCase
             'samples' => $this->samples([-6.2, -6.2, -6.2], [1, 3, 5]),
             'client_timezone' => 'UTC',
             'confirm_overwrite' => true,
+            'confirm_target' => today()->toDateString().':in',
         ]))->assertOk();
 
         $attendance = $this->employee->attendances()->where('date', now()->toDateString())->sole();
@@ -189,7 +191,8 @@ class LocationRiskTest extends TestCase
         $this->postJson('/presensi', $this->payload())->assertOk();
         $original = Attendance::sole();
         $this->travel(1)->minutes();
-        $this->postJson('/presensi', $data + ['confirm_overwrite' => true])->assertUnprocessable();
+        $this->postJson('/presensi', $data + ['confirm_overwrite' => true, 'confirm_target' => today()->toDateString().':in'])
+            ->assertUnprocessable()->assertJsonValidationErrors('latitude');
         $this->assertSame($original->getAttributes(), $original->fresh()->getAttributes());
         $this->assertSame([$original->in_photo_path], Storage::disk('local')->allFiles());
     }
@@ -321,7 +324,7 @@ class LocationRiskTest extends TestCase
         $data = $this->payload(['samples' => $this->samples([-6.2, -6.2, -6.2])]);
         $this->postJson('/presensi', $data)->assertOk();
         $this->postJson('/presensi', $data)->assertConflict();
-        $this->postJson('/presensi', $data + ['confirm_overwrite' => true])->assertOk();
+        $this->postJson('/presensi', $data + ['confirm_overwrite' => true, 'confirm_target' => today()->toDateString().':in'])->assertOk();
         $this->assertSame(['STATIC_SAMPLES'], Attendance::sole()->in_risk_flags);
     }
 

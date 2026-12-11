@@ -97,7 +97,7 @@
                         @php($notes = last($report->row($attendance, riskThreshold: $riskThreshold)))
                         <tr>
                             <td>{{ $rows->firstItem() + $loop->index }}</td>
-                            <td class="nik">{{ $attendance->user->nik ?? '-' }}</td>
+                            <td class="nik">{{ ($admin ? $attendance->user->nik : $attendance->user->maskedNik()) ?? '-' }}</td>
                             <th scope="row">{{ $attendance->user->name }}</th>
                             <td>{{ $attendance->user->unit?->name ?? '-' }}</td>
                             <td><time datetime="{{ $attendance->date->toDateString() }}">{{ $attendance->date->toDateString() }}</time></td>
@@ -121,7 +121,7 @@
                 <article class="card report-card" data-mobile-card>
                     <header>
                         <h2>{{ $attendance->user->name }}</h2>
-                        <p class="nik">NIK {{ $attendance->user->nik ?? '-' }}</p>
+                        <p class="nik">NIK {{ ($admin ? $attendance->user->nik : $attendance->user->maskedNik()) ?? '-' }}</p>
                     </header>
                     <dl class="card-values">
                         <div><dt>Unit kerja</dt><dd>{{ $attendance->user->unit?->name ?? '-' }}</dd></div>

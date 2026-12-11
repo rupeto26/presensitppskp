@@ -17,9 +17,12 @@ class AttendanceController extends Controller
 {
     public function home(Request $request, SettingService $settings)
     {
+        $now = now('Asia/Jakarta');
+
         return view('beranda', [
-            'attendance' => $request->user()->attendances()->where('date', today('Asia/Jakarta')->toDateString())->first(),
-            'sideLabel' => $this->sideLabel($settings),
+            'attendance' => $request->user()->attendances()->where('date', $now->toDateString())->first(),
+            'sideLabel' => $now->format('H:i') < $settings->all()['jam_batas_masuk_keluar'] ? 'Masuk' : 'Keluar',
+            'today' => $now,
         ]);
     }
 
@@ -34,11 +37,6 @@ class AttendanceController extends Controller
             'Cache-Control' => 'private, no-store',
             'X-Content-Type-Options' => 'nosniff',
         ]);
-    }
-
-    private function sideLabel(SettingService $settings): string
-    {
-        return now('Asia/Jakarta')->format('H:i') < $settings->all()['jam_batas_masuk_keluar'] ? 'Masuk' : 'Keluar';
     }
 
     public function show(Request $request, AttendanceService $service, SettingService $settings, FaceMatcher $face)
@@ -65,7 +63,7 @@ class AttendanceController extends Controller
 
         return response()->json([
             'attendance' => $user->attendances()->where('date', $today->toDateString())
-                ->with(['inOffice', 'outOffice'])->first(),
+                ->with(['inOffice', 'outOffice', 'inWfhLocation:id,name', 'outWfhLocation:id,name'])->first(),
             'offices' => $service->activeOffices(),
             'wfh_locations' => $user->role === 'pegawai' && $settings->all()['wfh_allowed'] === '1'
                 ? $service->activeWfhLocations($user, $today) : [],
@@ -113,7 +111,7 @@ class AttendanceController extends Controller
             'face_descriptor' => ['required', $face],
             'snapshot' => ['required'],
             'confirm_overwrite' => ['sometimes', 'boolean'],
-            'confirm_target' => ['sometimes', 'required', 'string', 'regex:/\A[0-9]{4}-[0-9]{2}-[0-9]{2}:(in|out)\z/'],
+            'confirm_target' => ['required_if_accepted:confirm_overwrite', 'filled', 'string', 'regex:/\A[0-9]{4}-[0-9]{2}-[0-9]{2}:(in|out)\z/'],
         ]);
         $result = $service->record($request->user(), $input + $location, $request->ip(), $this->jpeg($input['snapshot']));
 

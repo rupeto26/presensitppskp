@@ -44,8 +44,7 @@ class AttendanceService
                 $now = now('Asia/Jakarta')->startOfSecond();
                 $date = $now->toDateString();
                 $side = $now->format('H:i') < $settings['jam_batas_masuk_keluar'] ? 'in' : 'out';
-                if (! empty($input['confirm_overwrite']) && isset($input['confirm_target'])
-                    && $input['confirm_target'] !== "{$date}:{$side}") {
+                if (! empty($input['confirm_overwrite']) && ($input['confirm_target'] ?? null) !== "{$date}:{$side}") {
                     throw ValidationException::withMessages(['confirm_target' => 'Periode presensi sudah berubah. Ulangi verifikasi.']);
                 }
 
@@ -86,6 +85,7 @@ class AttendanceService
                     'mode' => $wfo ? 'WFO' : 'WFH',
                     'distance_m' => $distance,
                     'office' => $office?->name,
+                    'wfh_location' => $wfhLocation?->name,
                     'ip_is_office' => $officeIp,
                 ];
 
@@ -114,6 +114,7 @@ class AttendanceService
                             'mode' => $attendance->{$side.'_mode'},
                             'distance_m' => $attendance->{$side.'_distance_m'},
                             'office' => $attendance->{$side.'Office'}?->name,
+                            'wfh_location' => $attendance->{$side.'WfhLocation'}?->name,
                         ],
                         'pending' => $pending,
                     ];

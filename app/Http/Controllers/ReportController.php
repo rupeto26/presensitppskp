@@ -99,7 +99,7 @@ class ReportController extends Controller
 
     private function filters(Request $request): array
     {
-        $today = now();
+        $today = now('Asia/Jakarta');
         $request->mergeIfMissing([
             'start_date' => $today->copy()->startOfMonth()->toDateString(),
             'end_date' => $today->toDateString(),

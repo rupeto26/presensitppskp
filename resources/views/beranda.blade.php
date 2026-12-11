@@ -16,7 +16,7 @@
     </div>
     <section class="card today" aria-labelledby="today-title">
         <h2 class="card-title" id="today-title">@include('partials.icon', ['icon' => 'clock']) Hari ini</h2>
-        <p class="quiet">{{ now()->translatedFormat('l, j F Y') }}</p>
+        <p class="quiet">{{ $today->translatedFormat('l, j F Y') }}</p>
         <dl class="time-summary">
             @foreach (['Masuk' => $attendance?->in_at, 'Keluar' => $attendance?->out_at] as $label => $time)
                 <div class="summary-item">

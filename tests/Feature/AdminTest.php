@@ -10,6 +10,8 @@ use App\Models\User;
 use App\Services\SettingService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Storage;
 use Tests\TestCase;
@@ -17,6 +19,59 @@ use Tests\TestCase;
 class AdminTest extends TestCase
 {
     use RefreshDatabase;
+
+    public function test_new_wfh_location_is_active_even_if_a_request_sends_false(): void
+    {
+        $admin = User::factory()->create(['role' => 'admin', 'must_change_password' => false]);
+        $employee = User::factory()->create();
+
+        $this->actingAs($admin)->post("/admin/pegawai/{$employee->id}/lokasi-wfh", [
+            'name' => 'Rumah', 'latitude' => -6.2, 'longitude' => 106.8, 'radius_m' => 20,
+            'valid_from' => '2026-12-11', 'is_active' => '0',
+        ])->assertRedirect('/admin/pegawai')->assertSessionHasNoErrors();
+
+        $this->assertTrue($employee->wfhLocations()->sole()->is_active);
+    }
+
+    public function test_admin_employee_and_report_query_counts_stay_constant_with_more_rows(): void
+    {
+        $admin = User::factory()->create(['role' => 'admin', 'must_change_password' => false]);
+        $unit = Unit::create(['name' => 'Unit uji']);
+        $type = EmployeeType::create(['name' => 'Tipe uji']);
+        $office = Office::create(['name' => 'Kantor uji', 'latitude' => 0, 'longitude' => 0, 'radius_m' => 100]);
+        $createRows = function (int $count) use ($unit, $type, $office): void {
+            foreach (User::factory()->count($count)->create(['unit_id' => $unit->id, 'employee_type_id' => $type->id]) as $user) {
+                $locations = $user->wfhLocations()->createMany(array_fill(0, 5, [
+                    'name' => 'Rumah', 'latitude' => 0, 'longitude' => 0, 'valid_from' => today('Asia/Jakarta'),
+                ]));
+                $user->attendances()->create([
+                    'date' => today('Asia/Jakarta')->toDateString(), 'in_at' => '2026-12-11 08:00:00', 'in_mode' => 'WFH',
+                    'in_wfh_location_id' => $locations->first()->id, 'out_at' => '2026-12-11 17:00:00', 'out_mode' => 'WFO',
+                    'out_office_id' => $office->id,
+                ]);
+            }
+        };
+        $countQueries = function (string $url): int {
+            DB::flushQueryLog();
+            DB::enableQueryLog();
+            try {
+                $page = $this->get($url)->assertOk();
+                $this->assertStringContainsString('Rumah', strip_tags($page->getContent()), $url);
+
+                return count(DB::getQueryLog());
+            } finally {
+                DB::disableQueryLog();
+                DB::flushQueryLog();
+            }
+        };
+
+        $this->actingAs($admin);
+        $createRows(1);
+        $this->get('/rekap')->assertOk();
+        $small = [$countQueries('/admin/pegawai'), $countQueries('/rekap')];
+        $createRows(23);
+        $this->assertSame($small, [$countQueries('/admin/pegawai'), $countQueries('/rekap')]);
+    }
 
     public function test_wifi_outage_management(): void
     {
@@ -37,6 +92,12 @@ class AdminTest extends TestCase
         $this->delete($url)->assertRedirect('/admin/kantor');
         $this->assertNull($office->fresh()->wifi_outage_until);
         $this->assertDatabaseHas('office_wifi_outage_logs', ['action' => 'end', 'user_id' => $admin->id]);
+        $this->post($url, ['reason' => 'Router masih rusak'])->assertRedirect('/admin/kantor');
+        $this->travelTo(Carbon::parse('2026-12-11 16:59:58', 'UTC'));
+        $this->get('/admin/kantor')->assertOk()->assertSeeText('Gangguan s.d. 23.59');
+        $this->travel(2)->seconds();
+        $this->get('/admin/kantor')->assertOk()->assertSeeText('Normal')->assertDontSeeText('Gangguan s.d. 23.59');
+        $this->assertDatabaseCount('office_wifi_outage_logs', 3);
         $office->update(['is_active' => false]);
         $this->postJson($url, ['reason' => 'Router rusak'])->assertUnprocessable();
         $this->deleteJson($url)->assertUnprocessable();

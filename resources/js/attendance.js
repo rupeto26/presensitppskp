@@ -1,6 +1,7 @@
 import { attendanceMap } from './map';
 import { checkTurn, medianYaw, startTurn, yawRatio } from './liveness';
 import { cameraFeedback, fillAttendanceResult } from './attendance-ui';
+import { distanceSummary } from './attendance-steps.js';
 import { busyButton } from './ui';
 
 const bestSample = samples => samples.reduce((a, b) => b.accuracy < a.accuracy ? b : a);
@@ -219,7 +220,8 @@ function nearestLocation(sample, locations, withinRadius = false) {
 }
 
 function describeLocation(record) {
-    const { mode, office, distance_m: distance } = record;
+    const { mode, office, wfh_location: wfhLocation, distance_m: distance } = record;
+    if (wfhLocation) return mode ? `${mode} · ${wfhLocation}` : `Di lokasi WFH: ${wfhLocation}`;
     return [
         mode,
         distance == null ? null : `dengan jarak ${distance} m`,
@@ -282,15 +284,11 @@ export function initAttendance(root) {
         find('[data-summary-distance]').textContent = distance == null ? '-' : `${distance} m`;
     }
 
-    function showDistance(office, distance, wfhLocation) {
-        const inOffice = office && distance != null && distance <= office.radius_m;
+    function showDistance(office, distance, wfhLocation, mode) {
+        const { outside, label } = distanceSummary(office, distance, wfhLocation, mode);
         const distanceBox = find('[data-distance-box]');
-        if (!inOffice && !wfhLocation) distanceBox.dataset.state = 'outside';
+        if (outside) distanceBox.dataset.state = 'outside';
         else delete distanceBox.dataset.state;
-        let label = 'Di luar radius lokasi WFH. Tidak ada kantor aktif.';
-        if (inOffice) label = `${distance} m dari ${office.name}`;
-        else if (wfhLocation) label = `Di lokasi WFH: ${wfhLocation.name}`;
-        else if (office && distance != null) label = `${distance} m dari ${office.name}, di luar radius`;
         find('[data-distance-label]').textContent = label;
     }
 
@@ -492,10 +490,11 @@ export function initAttendance(root) {
             const office = field('office');
             const distance = field('distance_m');
             const wfhLocation = field('wfh_location');
+            const mode = field('mode');
             showLocationSummary(field('accuracy_m'), office?.name, distance);
-            showDistance(office, distance, wfhLocation);
-            find('[data-summary-network]').textContent = field('ip_is_office') ? 'Kantor' : 'Luar kantor';
-            fillAttendanceResult(result, { side, at: field('at'), mode: field('mode'), officeName: office?.name });
+            showDistance(office, distance, wfhLocation, mode);
+            find('[data-summary-network]').textContent = field('wifi_outage') ? field('note') : field('ip_is_office') ? 'Kantor' : 'Luar kantor';
+            fillAttendanceResult(result, { side, at: field('at'), mode, officeName: office?.name, wfhName: wfhLocation?.name });
             payload = null;
             feedback.step({ modelReady: true, saved: true });
             cameraStatus.textContent = '';

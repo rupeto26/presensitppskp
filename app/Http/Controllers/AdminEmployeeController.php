@@ -198,7 +198,7 @@ class AdminEmployeeController extends Controller
                 if ($locations->count() >= 5) {
                     throw ValidationException::withMessages(['name' => 'Maksimal 5 lokasi WFH per pegawai.']);
                 }
-                $locations->create($data);
+                $locations->create(['is_active' => true] + $data);
             });
         } catch (ValidationException $exception) {
             throw $exception->redirectTo($this->adminListUrl('admin.employees.index'));

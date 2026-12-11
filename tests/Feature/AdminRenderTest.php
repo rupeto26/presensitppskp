@@ -9,6 +9,7 @@ use App\Models\User;
 use DOMDocument;
 use DOMXPath;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Carbon;
 use Tests\TestCase;
 
 class AdminRenderTest extends TestCase
@@ -108,6 +109,13 @@ class AdminRenderTest extends TestCase
         $badges = $xpath->query("//dialog[@id='$key']//span[contains(@class, 'admin-badge')]");
         $this->assertSame(['Nonaktif', 'Mulai 20 Des', 's.d. 31 Des', 'Aktif', 'Berakhir'],
             array_map(fn ($badge) => trim($badge->textContent), iterator_to_array($badges)));
+
+        $this->travelTo(Carbon::parse('2026-12-31 16:59:59', 'UTC'));
+        $before = $this->xpath($this->get('/admin/pegawai')->assertOk()->getContent());
+        $this->assertSame('3', trim($before->evaluate("string(//button[@data-drawer-open='$key']/span)")));
+        $this->travel(1)->second();
+        $after = $this->xpath($this->get('/admin/pegawai')->assertOk()->getContent());
+        $this->assertSame('2', trim($after->evaluate("string(//button[@data-drawer-open='$key']/span)")));
     }
 
     public function test_wfh_drawer_renders_location_controls_and_restores_the_submitted_form(): void

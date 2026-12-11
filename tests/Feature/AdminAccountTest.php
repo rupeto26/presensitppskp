@@ -504,10 +504,16 @@ class AdminAccountTest extends TestCase
     public function test_O06_admin_form_rejects_a_request_without_csrf_token(): void
     {
         $this->actingAs($this->admin());
+        $requests = $this->adminRequests();
         $this->app->instance('env', 'local');
         try {
             $this->withSession(['_token' => 'token-uji']);
-            $this->post('/admin/unit', ['name' => 'Tanpa token'])->assertStatus(419);
+            foreach ($requests as [$method, $url]) {
+                if (! in_array($method, ['GET', 'HEAD'], true)) {
+                    $response = $this->call($method, $url);
+                    $this->assertSame(419, $response->getStatusCode(), "$method $url");
+                }
+            }
             $this->assertDatabaseMissing('units', ['name' => 'Tanpa token']);
             $this->post('/admin/unit', ['name' => 'Dengan token', '_token' => 'token-uji'])->assertRedirect('/admin/unit');
             $this->assertDatabaseHas('units', ['name' => 'Dengan token']);

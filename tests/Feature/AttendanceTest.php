@@ -18,6 +18,33 @@ class AttendanceTest extends TestCase
 {
     use RefreshDatabase;
 
+    public function test_wfh_at_an_overlapping_office_uses_the_nearest_eligible_wfh_location_everywhere(): void
+    {
+        Storage::fake('local');
+        $this->travelTo(now('Asia/Jakarta')->setTime(8, 0));
+        $employee = $this->employee();
+        Office::create(['name' => 'Kantor', 'latitude' => -6.2, 'longitude' => 106.8, 'radius_m' => 100]);
+        $this->registerWfh($employee, -6.2005)->update(['radius_m' => 20]);
+        $this->registerWfh($employee, -6.2008);
+        $location = $this->registerWfh($employee, -6.2006);
+        $location->update(['name' => 'Lokasi terpilih']);
+
+        $this->actingAs($employee)->postJson('/presensi', $this->payload())->assertOk()
+            ->assertJsonPath('attendance.in_mode', 'WFH')
+            ->assertJsonPath('attendance.in_wfh_location.name', $location->name);
+        $this->getJson('/presensi/status')->assertOk()
+            ->assertJsonPath('attendance.in_wfh_location.name', $location->name);
+        $this->postJson('/presensi', $this->payload())->assertConflict()
+            ->assertJsonPath('existing.wfh_location', $location->name)
+            ->assertJsonPath('pending.wfh_location', $location->name);
+        $this->postJson('/presensi', $this->payload(['confirm_overwrite' => true]))
+            ->assertUnprocessable()->assertJsonValidationErrors('confirm_target');
+        $this->travel(1)->day();
+        $this->postJson('/presensi', $this->payload(['confirm_overwrite' => true]))
+            ->assertUnprocessable()->assertJsonValidationErrors('confirm_target');
+        $this->assertDatabaseCount('attendances', 1);
+    }
+
     public function test_wfh_location_must_be_valid_on_the_attendance_date(): void
     {
         Storage::fake('local');
@@ -61,7 +88,7 @@ class AttendanceTest extends TestCase
 
         $office->forceFill(['wifi_outage_until' => now()->endOfDay()])->save();
         $payload = $this->payload();
-        $payload['samples'][1]['lat'] = -6.2;
+        $payload['samples'] = [$payload['samples'][0]];
         $this->postJson('/presensi', $payload)->assertUnprocessable()
             ->assertJsonPath('message', 'Lokasi tidak dapat diverifikasi, hubungi admin');
         $this->assertDatabaseCount('attendances', 0);
@@ -248,7 +275,7 @@ class AttendanceTest extends TestCase
             ->assertJsonPath('pending.ip_is_office', false)
             ->assertJsonPath('pending.distance_m', 0);
         $this->assertSame([$first], Storage::disk('local')->allFiles());
-        $this->postJson('/presensi', $this->payload(['confirm_overwrite' => true]))->assertOk()
+        $this->postJson('/presensi', $this->payload(['confirm_overwrite' => true, 'confirm_target' => '2026-12-10:in']))->assertOk()
             ->assertJsonPath('attendance.late_minutes', 25);
         Storage::disk('local')->assertMissing($first);
 
@@ -261,7 +288,7 @@ class AttendanceTest extends TestCase
             ->assertJsonPath('attendance.early_leave_minutes', 300);
 
         $this->travelTo(now()->setTime(17, 1));
-        $this->postJson('/presensi', $this->payload(['confirm_overwrite' => true]))->assertOk()
+        $this->postJson('/presensi', $this->payload(['confirm_overwrite' => true, 'confirm_target' => '2026-12-10:out']))->assertOk()
             ->assertJsonPath('attendance.early_leave_minutes', 0);
         $this->assertSame('08:21:00', Attendance::sole()->workDuration());
         $this->get('/presensi/status')->assertOk()->assertJsonCount(2, 'offices')

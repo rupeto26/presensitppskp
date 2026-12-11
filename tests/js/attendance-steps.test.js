@@ -40,4 +40,14 @@ test('the check-out summary shows WFH without an office name', () => {
     };
     assert.deepEqual(resultSummary(record), expected);
     assert.deepEqual(resultSummary({ ...record, officeName: 'Kantor terdekat' }), expected);
+    assert.equal(resultSummary({ ...record, wfhName: 'Rumah' }).place, 'WFH · Rumah');
+});
+
+test('the distance box follows the confirmed WFH result when radii overlap', async () => {
+    const { distanceSummary } = await import('../../resources/js/attendance-steps.js');
+    const office = { name: 'Kantor', radius_m: 100 };
+    const wfh = { name: 'Rumah' };
+    assert.deepEqual(distanceSummary(office, 47, wfh), { outside: false, label: '47 m dari Kantor' });
+    assert.deepEqual(distanceSummary(office, 47, wfh, 'WFH'), { outside: false, label: 'Di lokasi WFH: Rumah' });
+    assert.deepEqual(distanceSummary(office, 101, null), { outside: true, label: '101 m dari Kantor, di luar radius' });
 });

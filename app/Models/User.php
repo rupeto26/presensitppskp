@@ -48,6 +48,11 @@ class User extends Authenticatable
         ];
     }
 
+    public function maskedNik(): ?string
+    {
+        return $this->nik === null ? null : str_repeat('•', 12).substr($this->nik, -4);
+    }
+
     public function unit(): BelongsTo
     {
         return $this->belongsTo(Unit::class);

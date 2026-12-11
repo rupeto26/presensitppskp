@@ -17,7 +17,7 @@
         </div>
         <dl class="key-values">
             <div><dt>Nama pengguna</dt><dd>{{ $person->username }}</dd></div>
-            <div><dt>NIK</dt><dd>{{ $person->nik ?? 'Belum diisi' }}</dd></div>
+            <div><dt>NIK</dt><dd>{{ (auth()->user()->role === 'admin' ? $person->nik : $person->maskedNik()) ?? 'Belum diisi' }}</dd></div>
             <div><dt>Tipe pegawai</dt><dd>{{ $person->employeeType?->name ?? 'Belum ditetapkan' }}</dd></div>
             <div><dt>Alamat surel</dt><dd>{{ $person->email ?? 'Belum diisi' }}</dd></div>
         </dl>

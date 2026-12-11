@@ -7,15 +7,63 @@ use App\Models\Unit;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Testing\TestResponse;
 use PhpOffice\PhpSpreadsheet\Cell\DataType;
 use PhpOffice\PhpSpreadsheet\IOFactory;
 use Tests\TestCase;
+use ZipArchive;
 
 class ReportTest extends TestCase
 {
     use RefreshDatabase;
+
+    public function test_default_report_period_and_home_use_jakarta_at_month_rollover(): void
+    {
+        $originalTimezone = date_default_timezone_get();
+        date_default_timezone_set('UTC');
+        try {
+            $this->travelTo(Carbon::parse('2026-12-31 17:01:00', 'UTC'));
+            $employee = User::factory()->create(['must_change_password' => false]);
+            $employee->attendances()->create(['date' => '2027-01-01', 'in_at' => '2027-01-01 00:01:00']);
+            $this->actingAs($employee)->get('/beranda')->assertOk()->assertSeeText('Jumat, 1 Januari 2027');
+            $this->get('/rekap')->assertOk()->assertViewHas('filters', [
+                'start_date' => '2027-01-01', 'end_date' => '2027-01-01',
+            ])->assertViewHas('rows', fn ($rows) => $rows->total() === 1);
+        } finally {
+            date_default_timezone_set($originalTimezone);
+        }
+    }
+
+    public function test_admin_exports_filter_archived_employees_across_months(): void
+    {
+        $this->travelTo(Carbon::parse('2026-12-01 08:00:00', 'Asia/Jakarta'));
+        $unit = Unit::create(['name' => 'Unit arsip']);
+        $type = EmployeeType::create(['name' => 'Tipe arsip']);
+        $employee = $this->employee('Pegawai nonaktif', ['unit_id' => $unit->id, 'employee_type_id' => $type->id, 'is_active' => false]);
+        $employee->attendances()->create(['date' => '2026-11-30', 'in_mode' => 'WFH', 'in_at' => '2026-11-30 08:00:00']);
+        $this->employee('Pegawai di luar filter');
+        $deleted = User::factory()->create(['name' => 'Pegawai dihapus', 'unit_id' => $unit->id, 'employee_type_id' => $type->id]);
+        $this->actingAs(User::factory()->create(['role' => 'admin', 'must_change_password' => false]));
+        $this->delete(route('admin.employees.destroy', $deleted))->assertRedirect('/admin/pegawai');
+        $this->assertModelMissing($deleted);
+
+        $filters = ['start_date' => '2026-11-30', 'end_date' => '2026-12-01',
+            'unit_id' => $unit->id, 'employee_type_id' => $type->id, 'user_id' => $employee->id];
+        $this->get(route('rekap.index', $filters))->assertOk()->assertViewHas('rows', fn ($rows) => $rows->total() === 2
+            && $rows->every(fn ($row) => $row->user_id === $employee->id))->assertDontSeeText('Pegawai dihapus');
+        foreach (['rekap.download' => 'rekap-presensi.xlsx', 'rekap.downloadDetailed' => 'rekap-presensi-lengkap.xlsx'] as $route => $filename) {
+            $response = $this->get(route($route, $filters))->assertOk()->assertDownload($filename)
+                ->assertHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+            $this->assertStringContainsString('private', $response->headers->get('Cache-Control'));
+            $this->assertStringContainsString('no-store', $response->headers->get('Cache-Control'));
+            $sheet = $this->readSheet($response);
+            $this->assertSame(['2026-11-30', '2026-12-01'], array_column($sheet->rangeToArray('D2:D3'), 0));
+            $this->assertSame(['Pegawai nonaktif', 'Pegawai nonaktif'], array_column($sheet->rangeToArray('B2:B3'), 0));
+            $this->assertSame(3, $sheet->getHighestDataRow());
+        }
+    }
 
     public function test_wfh_names_and_wifi_outages_are_rendered_and_exported(): void
     {
@@ -41,6 +89,10 @@ class ReportTest extends TestCase
             ->assertRedirect('/admin/pegawai');
         $this->assertNull($attendance->fresh()->in_wfh_location_id);
         $this->get('/rekap')->assertOk()->assertSeeText('WFH')->assertDontSeeText('WFH · Rumah');
+        foreach (['/rekap/unduh', '/rekap/unduh-lengkap'] as $url) {
+            $sheet = $this->readSheet($this->get($url)->assertOk());
+            $this->assertSame('WFH', $sheet->getCell('F2')->getValue());
+        }
     }
 
     public function test_phase7b_invalid_download_period_is_reported_without_redirect(): void
@@ -116,9 +168,9 @@ class ReportTest extends TestCase
         $query = '?user_id='.$other->id;
 
         $this->get('/rekap'.$query)->assertOk()->assertSee('=1+2')->assertDontSee('Pegawai Lain')
-            ->assertSeeText('NIK')->assertSeeText($employee->nik)->assertDontSee($other->nik)
+            ->assertSeeText('NIK')->assertSeeText('••••••••••••2345')->assertDontSee($employee->nik)->assertDontSee($other->nik)
             ->assertSee('Tidak presensi keluar');
-        $this->get('/profil')->assertOk()->assertSeeText($employee->nik)->assertDontSee($other->nik);
+        $this->get('/profil')->assertOk()->assertSeeText('••••••••••••2345')->assertDontSee($employee->nik)->assertDontSee($other->nik);
         $this->get('/admin/pegawai?cari='.$other->nik)->assertForbidden();
         $this->getJson('/presensi/status')->assertOk()->assertJsonStructure(['attendance', 'offices'])
             ->assertDontSee('"nik"', false)->assertDontSee($employee->nik);
@@ -203,6 +255,17 @@ class ReportTest extends TestCase
         $file = tempnam(sys_get_temp_dir(), 'presensi-');
         try {
             file_put_contents($file, $response->streamedContent());
+            $zip = new ZipArchive;
+            $this->assertTrue($zip->open($file, ZipArchive::CHECKCONS));
+            try {
+                foreach (['[Content_Types].xml', 'xl/workbook.xml', 'xl/worksheets/sheet1.xml'] as $entry) {
+                    $xml = $zip->getFromName($entry);
+                    $this->assertIsString($xml, $entry);
+                    $this->assertInstanceOf(\SimpleXMLElement::class, simplexml_load_string($xml, options: LIBXML_NONET), $entry);
+                }
+            } finally {
+                $zip->close();
+            }
 
             return IOFactory::load($file)->getActiveSheet();
         } finally {
