@@ -1,6 +1,8 @@
 <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="{{ $__env->hasSection('auth-heading') ? 2 : 1.75 }}" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
     @switch($icon)
         @case('menu')<path d="M3 5h18M3 12h18M3 19h18"/>@break
+        @case('home')<path d="m3 10 9-7 9 7M5 9v12h14V9m-10 12v-7h6v7"/>@break
+        @case('wifi-off')<path d="m3 3 18 18M2 8.8a16 16 0 0 1 3.5-2.1M10 5.4a16 16 0 0 1 12 3.4M5 12.5a11 11 0 0 1 4.3-2.1m4.3-.3a11 11 0 0 1 5.4 2.4M8.5 16a5.5 5.5 0 0 1 7 0M12 20h.01"/>@break
         @case('camera')<path d="M4 7h4l2-3h4l2 3h4a1 1 0 0 1 1 1v11H3V8a1 1 0 0 1 1-1Z"/><circle cx="12" cy="13" r="3"/>@break
         @case('clock')<circle cx="12" cy="12" r="9"/><path d="M12 6v6l4 2"/>@break
         @case('excel')<path d="M5 3h9l5 5v13H5zM14 3v6h5M9 12l6 6m0-6-6 6"/>@break

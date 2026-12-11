@@ -62,4 +62,9 @@ class User extends Authenticatable
     {
         return $this->hasMany(Attendance::class);
     }
+
+    public function wfhLocations(): HasMany
+    {
+        return $this->hasMany(WfhLocation::class);
+    }
 }

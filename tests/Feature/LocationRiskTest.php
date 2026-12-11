@@ -31,12 +31,14 @@ class LocationRiskTest extends TestCase
             'must_change_password' => false,
             'face_descriptor' => array_fill(0, 128, 0),
         ]);
+        $this->employee->wfhLocations()->create(['name' => 'Rumah', 'latitude' => -6.2, 'longitude' => 106.8]);
     }
 
     public function test_R_IP_MISMATCH_requires_office_coordinates_and_no_active_office_ip(): void
     {
         $office = Office::create(['name' => 'Kantor', 'latitude' => -6.2, 'longitude' => 106.8, 'radius_m' => 100, 'is_active' => true]);
         $office->ips()->create(['cidr' => '192.0.2.0/24', 'label' => 'Kantor']);
+        $office->update(['wifi_outage_until' => now()->endOfDay()]);
         $inactive = Office::create(['name' => 'Kantor lama', 'latitude' => -6.5, 'longitude' => 106.8, 'radius_m' => 100, 'is_active' => false]);
         $inactive->ips()->create(['cidr' => '203.0.113.0/24', 'label' => 'Kantor lama']);
         $this->actingAs($this->employee)->withServerVariables(['REMOTE_ADDR' => '203.0.113.9']);
@@ -68,6 +70,8 @@ class LocationRiskTest extends TestCase
     {
         $office = Office::create(['name' => 'Kantor', 'latitude' => -6.2, 'longitude' => 106.8, 'radius_m' => 100, 'is_active' => true]);
         $office->ips()->create(['cidr' => '192.0.2.0/24', 'label' => 'Kantor']);
+        $office->update(['wifi_outage_until' => now()->endOfDay()]);
+        app(SettingService::class)->update(['risk_reject_threshold' => 0]);
         $this->previous(now()->subDays(2));
         $identical = $this->samples([-6.2, -6.2, -6.2]);
         $single = $this->payload(['samples' => [$identical[0]]]);
@@ -146,7 +150,9 @@ class LocationRiskTest extends TestCase
     {
         $this->previous(now()->subDays(2));
         $this->previous(now()->subMinute(), -6.5);
-        Office::create(['name' => 'Kantor', 'latitude' => -6.2, 'longitude' => 106.8, 'radius_m' => 100, 'is_active' => true]);
+        Office::create(['name' => 'Kantor', 'latitude' => -6.2, 'longitude' => 106.8, 'radius_m' => 100,
+            'is_active' => true, 'wifi_outage_until' => now()->endOfDay()]);
+        app(SettingService::class)->update(['risk_reject_threshold' => 0]);
         $this->actingAs($this->employee);
         $this->postJson('/presensi', $this->payload([
             'samples' => $this->samples([-6.2, -6.2, -6.2], [1, 3, 5]),
@@ -193,7 +199,7 @@ class LocationRiskTest extends TestCase
         $this->actingAs($this->admin());
         $settings = app(SettingService::class);
         $this->assertSame('40', $settings->all()['risk_flag_threshold']);
-        $this->assertSame('0', $settings->all()['risk_reject_threshold']);
+        $this->assertSame('55', $settings->all()['risk_reject_threshold']);
 
         foreach (['risk_flag_threshold', 'risk_reject_threshold'] as $key) {
             foreach ([-1, 101, 40.5, true, '40.0', 'salah', null] as $invalid) {
@@ -217,9 +223,10 @@ class LocationRiskTest extends TestCase
         $this->patch('/admin/setting', ['risk_flag_threshold' => 100, 'risk_reject_threshold' => 100])->assertRedirect('/admin/setting');
         $this->assertSame('100', $settings->all()['risk_flag_threshold']);
         $this->assertSame('100', $settings->all()['risk_reject_threshold']);
-        $this->delete('/admin/setting/risk_reject_threshold')->assertRedirect('/admin/setting');
+        $this->deleteJson('/admin/setting/risk_reject_threshold')->assertUnprocessable()->assertJsonValidationErrors('risk_reject_threshold');
         $this->delete('/admin/setting/risk_flag_threshold')->assertRedirect('/admin/setting');
-        $this->assertSame('0', $settings->all()['risk_reject_threshold']);
+        $this->delete('/admin/setting/risk_reject_threshold')->assertRedirect('/admin/setting');
+        $this->assertSame('55', $settings->all()['risk_reject_threshold']);
         $this->assertSame('40', $settings->all()['risk_flag_threshold']);
         $this->assertDatabaseCount('settings', 0);
     }

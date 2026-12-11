@@ -29,7 +29,7 @@ class AdminEmployeeController extends Controller
 
         return view('admin.employees', [
             'search' => $search,
-            'employees' => User::with(['unit', 'employeeType'])
+            'employees' => User::with(['unit', 'employeeType', 'wfhLocations' => fn ($locations) => $locations->orderBy('id')])
                 ->when($search !== '', fn ($query) => $query->where(fn ($query) => $query
                     ->whereLike('name', '%'.$search.'%')
                     ->orWhereLike('username', '%'.$search.'%')
@@ -146,6 +146,60 @@ class AdminEmployeeController extends Controller
         return $request->expectsJson()
             ? response()->json(['message' => 'Wajah referensi berhasil disimpan.'])
             : $this->back('Wajah referensi berhasil disimpan.')->with('highlight', $employee->id);
+    }
+
+    public function storeWfh(Request $request, User $employee)
+    {
+        return $this->saveWfh($request, $employee);
+    }
+
+    public function updateWfh(Request $request, User $employee, string $location)
+    {
+        return $this->saveWfh($request, $employee, $location);
+    }
+
+    public function destroyWfh(User $employee, string $location)
+    {
+        DB::transaction(function () use ($employee, $location) {
+            $employee = User::query()->lockForUpdate()->findOrFail($employee->id);
+            $this->authorizeEmployee($employee);
+            $employee->wfhLocations()->findOrFail($location)->delete();
+        });
+
+        return $this->back('Lokasi WFH dihapus.')->with('highlight', $employee->id);
+    }
+
+    private function saveWfh(Request $request, User $employee, ?string $location = null)
+    {
+        $request->merge(['_form' => 'wfh-'.$employee->id.($location === null ? '' : '-'.$location)]);
+        try {
+            DB::transaction(function () use ($request, $employee, $location) {
+                $employee = User::query()->lockForUpdate()->findOrFail($employee->id);
+                $this->authorizeEmployee($employee);
+                $locations = $employee->wfhLocations();
+                $record = $location === null ? null : $locations->findOrFail($location);
+                $data = $request->validate([
+                    'name' => ['required', 'string', 'max:100'],
+                    'latitude' => ['required', 'numeric', 'between:-90,90'],
+                    'longitude' => ['required', 'numeric', 'between:-180,180'],
+                    'radius_m' => ['required', 'integer', 'between:20,1000'],
+                    'is_active' => ['required', 'boolean'],
+                ]);
+                if ($record) {
+                    $record->update($data);
+
+                    return;
+                }
+                if ($locations->count() >= 5) {
+                    throw ValidationException::withMessages(['name' => 'Maksimal 5 lokasi WFH per pegawai.']);
+                }
+                $locations->create($data);
+            });
+        } catch (ValidationException $exception) {
+            throw $exception->redirectTo($this->adminListUrl('admin.employees.index'));
+        }
+
+        return $this->back('Lokasi WFH disimpan.')->with('highlight', $employee->id);
     }
 
     private function authorizeEmployee(User $employee): void

@@ -705,6 +705,11 @@ dialog img { display: block; width: 100%; height: auto; aspect-ratio: 4 / 3; }
 .badge-missing { background: var(--danger-bg); color: var(--danger); }
 .admin-actions { display: flex; align-items: center; justify-content: flex-end; gap: 6px; }
 button.admin-icon { position: relative; inline-size: 36px; block-size: 36px; min-inline-size: 36px; min-block-size: 36px; padding: 0; border: 1px solid var(--line); border-radius: 8px; color: var(--nav); }
+.admin-location-count { position: absolute; inset: -5px -5px auto auto; min-width: 16px; border-radius: 8px; background: var(--green); color: white; font-size: 11px; line-height: 16px; text-align: center; }
+.admin-location-list { list-style: none; margin: 0; padding: 0; overflow-wrap: anywhere; }
+.admin-location-list li { padding-block: 8px; border-bottom: 1px solid var(--card-line); }
+.admin-location-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.admin-location-row .admin-cidr, .admin-outage-history { font-size: 13px; }
 .admin-icon svg, .admin-popover svg { flex: none; width: 18px; height: 18px; }
 .admin-icon.admin-delete, .admin-popover .admin-delete { color: var(--danger); }
 .admin-icon:disabled[data-loading-text] { font-size: 0; }
@@ -747,7 +752,7 @@ body:has(.drawer[open]) { overflow: hidden; }
 }
 @keyframes drawer-in { from { transform: translate(var(--drawer-x), var(--drawer-y)); opacity: 0; } }
 @keyframes drawer-out { to { transform: translate(var(--drawer-x), var(--drawer-y)); opacity: 0; } }
-.drawer > form { display: flex; flex-direction: column; height: 100%; min-height: 0; }
+.drawer > :is(form, .drawer-content) { display: flex; flex-direction: column; height: 100%; min-height: 0; }
 .drawer-header, .drawer-footer { flex: none; display: flex; align-items: center; gap: 8px; padding: 16px 20px; background: var(--surface); }
 .drawer-header { justify-content: space-between; border-bottom: 1px solid var(--card-line); }
 .drawer-header h2 { color: var(--ink); font-size: 20px; font-weight: 700; overflow-wrap: anywhere; }
@@ -781,6 +786,7 @@ body:has(.drawer[open]) { overflow: hidden; }
     .admin-search, .admin-toolbar-end { width: 100%; max-width: none; }
     .catalog-table :is(th, td) { padding-inline: 6px; }
     .catalog-table .admin-actions { gap: 4px; }
+    .office-table .admin-wifi .admin-badge { height: auto; padding-block: 3px; white-space: normal; }
     .employee-list { border: 0; background: transparent; box-shadow: none; }
     .employee-list thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
     .employee-list :is(table, tbody) { display: grid; gap: 8px; }
@@ -800,8 +806,12 @@ body:has(.drawer[open]) { overflow: hidden; }
     .employee-list td[colspan] { grid-column: 1 / -1; }
     .employee-list .admin-badges { flex-flow: row wrap; }
     .drawer { inset: auto 0 0; width: 100%; height: auto; max-height: 90vh; border-radius: 16px 16px 0 0; --drawer-x: 0px; --drawer-y: 24px; }
-    .drawer > form { height: auto; max-height: 90vh; }
+    .drawer > :is(form, .drawer-content) { height: auto; max-height: 90vh; }
     .settings-row { grid-template-columns: minmax(0, 1fr); }
+}
+@media (width < 390px) {
+    .office-table .admin-actions { display: grid; grid-template-columns: repeat(2, 36px); }
+    .office-table :is(th, td) { padding-inline: 4px; }
 }
 @media (prefers-reduced-motion: reduce) {
     .auth-page .auth-map, .auth-lights { animation: none; }

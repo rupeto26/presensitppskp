@@ -42,23 +42,32 @@ export function createMap(node, center, zoom, status) {
     return map;
 }
 
-function circle(map, center, radius) {
-    return L.circle(center, { radius, color: '#c8102e', weight: 3, fillOpacity: 0.15 }).addTo(map);
+function circle(map, center, radius, style = {}) {
+    return L.circle(center, { radius, color: '#c8102e', weight: 3, fillOpacity: 0.15, ...style }).addTo(map);
 }
 
-export function attendanceMap(node, sample, office, status) {
+export function attendanceMap(node, sample, office, status, wfhLocations, wfhLocation) {
     const position = [sample.lat, sample.lng];
     const map = createMap(node, position, 16, status);
     const marker = L.marker(position, {
         alt: 'Posisi Anda',
         icon: L.icon({ iconUrl: markerIcon, iconRetinaUrl: markerIcon2x, className: 'user-map-marker', iconSize: [44, 44], iconAnchor: [22, 44], popupAnchor: [0, -39] }),
     }).addTo(map).bindPopup('Posisi Anda');
+    const wfhAreas = new Map();
+    for (const location of wfhLocations) {
+        const area = circle(map, [location.latitude, location.longitude], location.radius_m, { color: '#B8860B', dashArray: '6 5' });
+        const label = document.createElement('span');
+        label.textContent = location.name;
+        area.bindTooltip(label);
+        wfhAreas.set(location.id, area);
+    }
     let bounds;
     let area;
     let currentOffice;
+    let currentWfh;
     let radiusDrawn = false;
     const fit = () => map.fitBounds(bounds, { maxZoom: 19, padding: [16, 16], animate: false });
-    const update = (sample, office) => {
+    const update = (sample, office, wfhLocation) => {
         const point = [sample.lat, sample.lng];
         marker.setLatLng(point);
         if (currentOffice !== office) {
@@ -70,14 +79,18 @@ export function attendanceMap(node, sample, office, status) {
                 outline.classList.add('office-radius-enter');
                 radiusDrawn = true;
             }
+            for (const wfhArea of wfhAreas.values()) wfhArea.bringToFront();
         }
-        const needsFit = !bounds || currentOffice !== office || !map.getBounds().contains(point);
+        const needsFit = !bounds || currentOffice !== office || currentWfh !== wfhLocation || !map.getBounds().contains(point);
         currentOffice = office;
+        currentWfh = wfhLocation;
         bounds = L.latLngBounds([point]);
-        if (area) bounds.extend(area.getBounds());
+        const visibleArea = wfhAreas.get(wfhLocation?.id) ?? area;
+        if (visibleArea) bounds.extend(visibleArea.getBounds());
+        else for (const wfhArea of wfhAreas.values()) bounds.extend(wfhArea.getBounds());
         if (needsFit) fit();
     };
-    update(sample, office);
+    update(sample, office, wfhLocation);
     const resize = new ResizeObserver(() => {
         map.invalidateSize({ pan: false });
         fit();
@@ -110,7 +123,7 @@ export function officeMaps() {
             if (centerMap) map.fitBounds(area.getBounds(), { maxZoom: 16, padding: [20, 20], animate: false });
         };
         const open = () => {
-            if (!drawer.open) return;
+            if (!drawer.open || form.hidden) return;
             if (map) {
                 map.invalidateSize({ pan: false });
                 return;
@@ -121,11 +134,12 @@ export function officeMaps() {
                 lat.value = event.latlng.lat.toFixed(7);
                 lng.value = L.Util.wrapNum(event.latlng.lng, [-180, 180], true).toFixed(7);
                 refresh();
-                form.querySelector('[data-office-coordinates]').textContent = 'Koordinat kantor diisi dari titik yang dipilih.';
+                form.querySelector('[data-office-coordinates]').textContent = 'Koordinat diisi dari titik yang dipilih.';
             });
             for (const field of [lat, lng, radius]) field.addEventListener('change', () => refresh(true));
         };
         drawer.addEventListener('toggle', open);
+        form.addEventListener('wfh-form-shown', open);
         open();
     }
 }

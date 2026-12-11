@@ -18,6 +18,45 @@ class AdminAccountTest extends TestCase
 {
     use RefreshDatabase;
 
+    public function test_employee_wfh_location_management(): void
+    {
+        $admin = User::factory()->create(['role' => 'admin', 'must_change_password' => false]);
+        $employee = User::factory()->create(['must_change_password' => false]);
+        $url = "/admin/pegawai/{$employee->id}/lokasi-wfh";
+        $valid = ['name' => 'Rumah', 'latitude' => -6.2, 'longitude' => 106.8, 'radius_m' => 100, 'is_active' => 1];
+        $this->actingAs($admin);
+        foreach (['name' => ['', str_repeat('A', 101)], 'latitude' => [-91, 91], 'longitude' => [-181, 181],
+            'radius_m' => [19, 1001, 22.5], 'is_active' => [2]] as $field => $values) {
+            foreach ($values as $value) {
+                $this->postJson($url, array_replace($valid, [$field => $value]))
+                    ->assertUnprocessable()->assertJsonValidationErrors($field);
+            }
+        }
+        $this->post($url, array_replace($valid, ['name' => '']))->assertRedirect('/admin/pegawai')
+            ->assertSessionHasInput('_form', "wfh-{$employee->id}");
+        $this->assertMatchesRegularExpression('/id="wfh-'.$employee->id.'"[^>]*data-drawer-autoopen/', $this->get('/admin/pegawai')->getContent());
+        for ($i = 0; $i < 5; $i++) {
+            $this->post($url, $valid)->assertRedirect('/admin/pegawai')->assertSessionHasNoErrors();
+        }
+        $this->postJson($url, $valid)->assertUnprocessable()->assertJsonPath('message', 'Maksimal 5 lokasi WFH per pegawai.');
+        $location = $employee->wfhLocations()->firstOrFail();
+        $this->patch("$url/{$location->id}", array_replace($valid, ['name' => '']))->assertRedirect('/admin/pegawai')
+            ->assertSessionHasInput('_form', "wfh-{$employee->id}-{$location->id}");
+        $this->assertMatchesRegularExpression('/id="wfh-'.$employee->id.'"[^>]*data-drawer-autoopen/', $this->get('/admin/pegawai')->getContent());
+        $this->patch("$url/{$location->id}", array_replace($valid, ['name' => 'Rumah baru']))
+            ->assertRedirect('/admin/pegawai')->assertSessionHasNoErrors();
+        $this->assertSame('Rumah baru', $location->fresh()->name);
+        $other = User::factory()->create();
+        $this->patchJson("/admin/pegawai/{$other->id}/lokasi-wfh/{$location->id}", $valid)->assertNotFound();
+        $this->deleteJson("/admin/pegawai/{$other->id}/lokasi-wfh/{$location->id}")->assertNotFound();
+        $this->postJson("/admin/pegawai/{$admin->id}/lokasi-wfh", $valid)->assertNotFound();
+        $this->delete("$url/{$location->id}")->assertRedirect('/admin/pegawai');
+        $this->assertModelMissing($location);
+        $this->actingAs($employee)->postJson($url, $valid)->assertForbidden();
+        $this->actingAs($admin)->delete("/admin/pegawai/{$employee->id}")->assertRedirect('/admin/pegawai');
+        $this->assertDatabaseCount('wfh_locations', 0);
+    }
+
     public function test_phase7b_catalog_create_reports_a_name_taken_after_validation(): void
     {
         Unit::creating(function (Unit $unit) {
@@ -353,34 +392,68 @@ class AdminAccountTest extends TestCase
     public function test_O01_employee_is_denied_every_registered_admin_route_without_data_changes(): void
     {
         $this->actingAs(User::factory()->create(['must_change_password' => false]));
-        $target = $this->admin();
-        $unit = Unit::create(['name' => 'Unit uji']);
-        $parameters = ['employee' => $target->id, 'catalog' => 'unit', 'record' => $unit->id, 'key' => 'jam_masuk'];
-        $tables = ['users' => 'id', 'units' => 'id', 'employee_types' => 'id', 'offices' => 'id', 'office_ips' => 'id', 'attendances' => 'id', 'settings' => 'key'];
+        $tables = ['users' => 'id', 'units' => 'id', 'employee_types' => 'id', 'offices' => 'id', 'office_ips' => 'id',
+            'attendances' => 'id', 'settings' => 'key', 'wfh_locations' => 'id', 'office_wifi_outage_logs' => 'id'];
         $snapshot = fn () => array_map(fn ($table, $key) => DB::table($table)->orderBy($key)->get()->all(), array_keys($tables), array_values($tables));
+        $requests = $this->adminRequests();
         $before = $snapshot();
 
-        $routes = collect(Route::getRoutes()->getRoutes())->filter(fn ($route) => str_starts_with($route->getName() ?? '', 'admin.'));
-        $this->assertNotEmpty($routes);
-        foreach ($routes as $route) {
-            $values = [];
-            foreach ($route->parameterNames() as $parameter) {
-                $values[$parameter] = $parameters[$parameter] ?? 1;
-            }
-            $url = route($route->getName(), $values, false);
-            foreach ($route->methods() as $method) {
-                $response = $this->json($method, $url, $this->accountFields('tidak-boleh-dibuat', 'pegawai'));
-                $this->assertSame(403, $response->getStatusCode(), "$method $url");
-                $this->assertEquals($before, $snapshot(), "$method $url");
-            }
+        foreach ($requests as [$method, $url]) {
+            $response = $this->json($method, $url, $this->accountFields('tidak-boleh-dibuat', 'pegawai'));
+            $this->assertSame(403, $response->getStatusCode(), "$method $url");
+            $this->assertEquals($before, $snapshot(), "$method $url");
         }
     }
 
     public function test_O02_guests_are_redirected_from_protected_routes(): void
     {
-        foreach (['/rekap', '/presensi', '/admin/pegawai', '/ganti-password'] as $url) {
+        foreach ($this->adminRequests() as [$method, $url]) {
+            $this->call($method, $url)->assertRedirect('/login');
+        }
+        foreach (['/rekap', '/rekap/unduh', '/rekap/unduh-lengkap', '/presensi', '/ganti-password', '/profil', '/beranda', '/foto-referensi/1'] as $url) {
             $this->get($url)->assertRedirect('/login');
         }
+        $this->post('/logout')->assertRedirect('/login');
+        $this->post('/ganti-password')->assertRedirect('/login');
+        $this->post('/presensi')->assertUnauthorized();
+        $this->get('/presensi/status')->assertUnauthorized();
+        $this->get('/')->assertRedirect('/presensi');
+    }
+
+    private function adminRequests(): array
+    {
+        $employee = User::factory()->create();
+        $location = $employee->wfhLocations()->create(['name' => 'Rumah uji', 'latitude' => -6.3, 'longitude' => 106.8]);
+        $attendance = $employee->attendances()->create(['date' => today()]);
+        $office = Office::create(['name' => 'Kantor uji', 'latitude' => -6.2, 'longitude' => 106.8, 'radius_m' => 150]);
+        $catalogs = [
+            'unit' => Unit::create(['name' => 'Unit uji'])->id,
+            'tipe-pegawai' => EmployeeType::create(['name' => 'Tipe uji'])->id,
+            'kantor' => $office->id,
+            'ip-kantor' => $office->ips()->create(['cidr' => '192.0.2.0/24', 'label' => 'Jaringan uji'])->id,
+        ];
+        $requests = [];
+        foreach (Route::getRoutes()->getRoutes() as $route) {
+            $name = $route->getName() ?? '';
+            if (! str_starts_with($name, 'admin.') && $name !== 'presensi.snapshot') {
+                continue;
+            }
+            $required = array_flip($route->parameterNames());
+            $targets = isset($required['catalog']) ? $catalogs : ['kantor' => $office->id];
+            foreach ($targets as $catalog => $record) {
+                $values = array_intersect_key([
+                    'employee' => $employee->id, 'location' => $location->id, 'catalog' => $catalog, 'record' => $record,
+                    'key' => 'jam_masuk', 'attendance' => $attendance->id, 'side' => 'in',
+                ], $required);
+                foreach ($route->methods() as $method) {
+                    $requests[] = [$method, route($name, $values, false)];
+                }
+            }
+        }
+
+        $this->assertNotEmpty($requests);
+
+        return $requests;
     }
 
     public function test_O03_employee_report_ignores_another_user_and_unit_filter(): void

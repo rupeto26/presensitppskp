@@ -11,6 +11,8 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 #[Hidden(['in_photo_path', 'out_photo_path', 'in_ip', 'out_ip', 'in_risk_score', 'in_risk_flags', 'out_risk_score', 'out_risk_flags'])]
 class Attendance extends Model
 {
+    public const WIFI_OUTAGE_NOTE = 'IP luar, mode gangguan Wi-Fi';
+
     protected function casts(): array
     {
         return [
@@ -20,6 +22,8 @@ class Attendance extends Model
             'photos_pruned_at' => 'datetime',
             'in_ip_is_office' => 'boolean',
             'out_ip_is_office' => 'boolean',
+            'in_wifi_outage' => 'boolean',
+            'out_wifi_outage' => 'boolean',
             'in_risk_score' => 'integer',
             'in_risk_flags' => 'array',
             'out_risk_score' => 'integer',
@@ -40,6 +44,29 @@ class Attendance extends Model
     public function outOffice(): BelongsTo
     {
         return $this->belongsTo(Office::class, 'out_office_id');
+    }
+
+    public function inWfhLocation(): BelongsTo
+    {
+        return $this->belongsTo(WfhLocation::class, 'in_wfh_location_id');
+    }
+
+    public function outWfhLocation(): BelongsTo
+    {
+        return $this->belongsTo(WfhLocation::class, 'out_wfh_location_id');
+    }
+
+    public function modeLabel(string $side): ?string
+    {
+        $mode = $this->{$side.'_mode'};
+        $location = $mode === 'WFH' ? $this->{$side.'WfhLocation'} : null;
+
+        return $location ? 'WFH · '.$location->name : $mode;
+    }
+
+    public function locationNote(string $side): ?string
+    {
+        return $this->{$side.'_wifi_outage'} ? self::WIFI_OUTAGE_NOTE : $this->{$side.'_note'};
     }
 
     public function workDuration(): string

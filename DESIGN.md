@@ -226,3 +226,11 @@ Masalah v6 di halaman admin: form edit, wajah, dan tombol aksi menumpuk di dalam
 **Perilaku form**
 - Bila validasi gagal, laci form yang dikirim terbuka lagi otomatis dengan isian lama (`old()`) dan pesan error di bawah field masing-masing. Form diberi input tersembunyi `_form` ("create", "edit-<id>", "face-<id>") agar laci yang tepat terbuka dan isian lama tidak bocor ke form baris lain.
 - Setelah simpan, kembali ke halaman daftar dengan pencarian dan nomor halaman yang sama.
+
+## Admin v7.1: gangguan Wi-Fi dan lokasi WFH (2026-12-11, lihat SPEC "Aturan lokasi v2")
+Mengikuti pola v7 (bilah alat, lencana, tombol ikon, laci, sorot baris). Tidak ada pola baru.
+- **Kantor:** kolom baru "Wi-Fi": lencana "Normal" (latar `#E9F5F1` teks `#116B59`) atau "Gangguan s.d. 23.59" (latar `#FDECEC` teks `#8F1D1D`). Tombol ikon baru "Gangguan Wi-Fi" (ikon wifi-off) membuka laci: status sekarang, isian "Alasan" (wajib), tombol merah "Aktifkan mode gangguan"; bila aktif: siapa, kapan, alasan, dan tombol sekunder "Akhiri gangguan" (dialog konfirmasi `data-confirm`). Di bawahnya "Riwayat" 10 log terakhir (tanggal jam, admin, Mulai/Selesai, alasan) 13 px.
+- **Pegawai:** tombol ikon baru "Lokasi WFH" (ikon rumah, hanya peran pegawai) di antara kamera dan "Lainnya"; lencana kecil angka jumlah lokasi aktif di pojok ikon bila > 0. Laci "Lokasi WFH <nama>": daftar lokasi (nama tebal, koordinat 13 px monospace, radius, lencana Aktif/Nonaktif, tombol ikon ubah dan hapus) lalu form tambah (Nama, peta klik pilih koordinat seperti form Kantor, Lintang, Bujur, Radius m bawaan 100, Aktif). Ubah lokasi membuka form yang sama terisi di laci yang sama. Kosong: "Belum ada lokasi WFH." Maksimal 5: tombol tambah diganti teks "Maksimal 5 lokasi."
+- **Pengaturan:** label dan keterangan `wfh_allowed` baru (lihat SPEC).
+- **Rekap:** "WFH · <nama lokasi>" dan catatan gangguan Wi-Fi memakai gaya teks catatan yang ada.
+- Ikon baru di `partials/icon`: `home`, `wifi-off` (garis 1.75 px seragam).

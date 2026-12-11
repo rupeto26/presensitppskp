@@ -18,6 +18,33 @@ class AdminTest extends TestCase
 {
     use RefreshDatabase;
 
+    public function test_wifi_outage_management(): void
+    {
+        $admin = User::factory()->create(['role' => 'admin', 'must_change_password' => false]);
+        $office = Office::create(['name' => 'Kantor', 'latitude' => 0, 'longitude' => 0, 'radius_m' => 100]);
+        $url = "/admin/kantor/{$office->id}/gangguan-wifi";
+        $this->travelTo(now()->setDate(2026, 12, 11)->setTime(12, 0));
+        $this->actingAs($admin)->postJson($url)->assertUnprocessable()->assertJsonValidationErrors('reason');
+        $this->post($url, ['reason' => 'x'])->assertRedirect('/admin/kantor')->assertSessionHasErrors('reason')
+            ->assertSessionHasInput('_form', 'wifi-'.$office->id);
+        $page = $this->withCookie(config('session.cookie'), session()->getId())->get('/admin/kantor')->assertOk();
+        $this->assertMatchesRegularExpression('/id="wifi-'.$office->id.'"[^>]*data-drawer-autoopen/', $page->getContent());
+        $page->assertSee('name="_form" value="wifi-'.$office->id.'"', false);
+        $this->post($url, ['reason' => 'Router rusak'])->assertRedirect('/admin/kantor')->assertSessionHas('highlight', $office->id);
+        $this->assertSame('2026-12-11 23:59:59', $office->fresh()->wifi_outage_until->toDateTimeString());
+        $this->assertDatabaseHas('office_wifi_outage_logs', ['action' => 'start', 'user_id' => $admin->id, 'reason' => 'Router rusak']);
+        $this->get('/admin/kantor')->assertOk()->assertSeeText(['Gangguan s.d. 23.59', 'Akhiri gangguan', 'Router rusak', 'Mulai']);
+        $this->delete($url)->assertRedirect('/admin/kantor');
+        $this->assertNull($office->fresh()->wifi_outage_until);
+        $this->assertDatabaseHas('office_wifi_outage_logs', ['action' => 'end', 'user_id' => $admin->id]);
+        $office->update(['is_active' => false]);
+        $this->postJson($url, ['reason' => 'Router rusak'])->assertUnprocessable();
+        $this->deleteJson($url)->assertUnprocessable();
+        $this->actingAs(User::factory()->create(['must_change_password' => false]));
+        $this->postJson($url, ['reason' => 'Router rusak'])->assertForbidden();
+        $this->deleteJson($url)->assertForbidden();
+    }
+
     public function test_validation_errors_render_without_raw_blade_text(): void
     {
         $this->actingAs(User::factory()->create(['role' => 'admin', 'must_change_password' => false]));
@@ -93,6 +120,11 @@ class AdminTest extends TestCase
         $employee->refresh();
         Storage::disk('local')->assertExists($employee->reference_photo_path);
         $this->assertSame(array_fill(0, 128, 0.25), $employee->face_descriptor);
+        $previousPhoto = $employee->reference_photo_path;
+        $this->post($url.'/wajah', ['reference_photo' => UploadedFile::fake()->image('baru.jpg')] + $face, ['Accept' => 'application/json'])->assertOk()
+            ->assertJsonPath('message', 'Wajah referensi berhasil disimpan.');
+        $employee->refresh();
+        Storage::disk('local')->assertMissing($previousPhoto)->assertExists($employee->reference_photo_path);
 
         $employee->update(['password' => 'sandi-sudah-diganti', 'must_change_password' => false]);
         $this->post($url.'/reset-password')->assertRedirect('/admin/pegawai');
@@ -103,10 +135,37 @@ class AdminTest extends TestCase
         $this->assertModelMissing($employee);
     }
 
+    public function test_invalid_catalog_edits_and_missing_delete_or_reset_targets_are_rejected(): void
+    {
+        $admin = User::factory()->create(['role' => 'admin', 'must_change_password' => false]);
+        $officeFields = ['name' => 'Kantor Utama', 'latitude' => -6.2, 'longitude' => 106.8, 'radius_m' => 150, 'is_active' => true];
+        $office = Office::create($officeFields);
+        $ipFields = ['office_id' => $office->id, 'label' => 'Jaringan kantor', 'cidr' => '192.0.2.0/24'];
+        $this->actingAs($admin);
+
+        foreach ([
+            'unit' => [Unit::create(['name' => 'Sekretariat']), ['name' => ''], 'name'],
+            'tipe-pegawai' => [EmployeeType::create(['name' => 'Kontrak']), ['name' => ''], 'name'],
+            'kantor' => [$office, ['latitude' => -91] + $officeFields, 'latitude'],
+            'ip-kantor' => [OfficeIp::create($ipFields), ['cidr' => '192.0.2.0/33'] + $ipFields, 'cidr'],
+        ] as $catalog => [$record, $invalid, $field]) {
+            $before = $record->fresh()->getRawOriginal();
+            $this->patchJson('/admin/'.$catalog.'/'.$record->id, $invalid)->assertUnprocessable()->assertJsonValidationErrors($field);
+            $this->assertSame($before, $record->fresh()->getRawOriginal());
+            $this->deleteJson('/admin/'.$catalog.'/999999')->assertNotFound();
+        }
+        $this->deleteJson('/admin/setting/tidak-ada')->assertNotFound();
+        $this->postJson('/admin/pegawai/999999/reset-password')->assertNotFound();
+    }
+
     public function test_seeder_creates_defaults_and_office_idempotently(): void
     {
         $this->seed();
+        $settings = app(SettingService::class);
+        $settings->update(['jam_masuk' => '07:45', 'wfh_allowed' => '0']);
         $this->seed();
+        $this->assertSame('07:45', $settings->all()['jam_masuk']);
+        $this->assertSame('0', $settings->all()['wfh_allowed']);
         $this->assertSame(['Kontrak', 'Programmer'], EmployeeType::orderBy('name')->pluck('name')->all());
         $this->assertDatabaseCount('settings', 9);
         $this->assertDatabaseCount('users', 1);

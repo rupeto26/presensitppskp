@@ -54,6 +54,13 @@
                                 <button class="admin-icon" type="button" data-drawer-open="employee-edit-{{ $employee->id }}" aria-haspopup="dialog" aria-label="Ubah" data-tooltip="Ubah">@include('partials.icon', ['icon' => 'pencil'])</button>
                                 @if ($employee->role === 'pegawai')
                                     <button class="admin-icon" type="button" data-drawer-open="employee-face-{{ $employee->id }}" aria-haspopup="dialog" aria-label="Wajah referensi" data-tooltip="Wajah referensi">@include('partials.icon', ['icon' => 'camera'])</button>
+                                    @php
+                                        $activeWfh = $employee->wfhLocations->where('is_active', true)->count();
+                                    @endphp
+                                    <button class="admin-icon" type="button" data-drawer-open="wfh-{{ $employee->id }}" aria-haspopup="dialog" aria-label="Lokasi WFH{{ $activeWfh ? ', '.$activeWfh.' aktif' : '' }}" data-tooltip="Lokasi WFH">
+                                        @include('partials.icon', ['icon' => 'home'])
+                                        @if ($activeWfh)<span class="admin-location-count" aria-hidden="true">{{ $activeWfh }}</span>@endif
+                                    </button>
                                 @endif
                                 <button class="admin-icon" type="button" popovertarget="employee-more-{{ $employee->id }}" aria-label="Lainnya" data-tooltip="Lainnya">@include('partials.icon', ['icon' => 'more'])</button>
                                 <div class="admin-popover" id="employee-more-{{ $employee->id }}" popover>
@@ -123,6 +130,7 @@
                 <p role="status"></p>
                 <noscript><p>Aktifkan JavaScript untuk memeriksa wajah pada foto.</p></noscript>
             </x-admin.drawer>
+            @include('admin.wfh-drawer')
         @endif
     @endforeach
 @endsection

@@ -27,12 +27,13 @@
         </div>
     </div>
     <div class="card admin-list">
-        <table class="admin-table catalog-table">
+        <table class="admin-table catalog-table{{ $catalog === 'kantor' ? ' office-table' : '' }}">
             <thead><tr>
                 <th scope="col">{{ $catalog === 'ip-kantor' ? 'Label' : 'Nama' }}</th>
                 @if ($catalog === 'kantor')
                     <th scope="col">Status</th>
                     <th scope="col" class="admin-radius">Radius</th>
+                    <th scope="col">Wi-Fi</th>
                 @elseif ($catalog === 'ip-kantor')
                     <th scope="col">CIDR</th>
                 @endif
@@ -46,12 +47,16 @@
                         @if ($catalog === 'kantor')
                             <td><span class="admin-badge badge-dot {{ $record->is_active ? 'badge-positive' : 'badge-inactive' }}">{{ $record->is_active ? 'Aktif' : 'Nonaktif' }}</span></td>
                             <td class="admin-radius">{{ $record->radius_m }} m</td>
+                            <td class="admin-wifi">@include('admin.wifi-badge')</td>
                         @elseif ($catalog === 'ip-kantor')
                             <td class="admin-cidr">{{ $record->cidr }}</td>
                         @endif
                         <td class="admin-action-column">
                             <div class="admin-actions">
                                 <button class="admin-icon" type="button" data-drawer-open="catalog-edit-{{ $record->id }}" aria-haspopup="dialog" aria-label="Ubah" data-tooltip="Ubah">@include('partials.icon', ['icon' => 'pencil'])</button>
+                                @if ($catalog === 'kantor')
+                                    <button class="admin-icon" type="button" data-drawer-open="wifi-{{ $record->id }}" aria-haspopup="dialog" aria-label="Gangguan Wi-Fi" data-tooltip="Gangguan Wi-Fi">@include('partials.icon', ['icon' => 'wifi-off'])</button>
+                                @endif
                                 <form action="{{ route('admin.catalog.destroy', [$catalog, $record]) }}" method="post"
                                     data-confirm-title="Hapus data?" data-confirm="{{ $recordName }} akan dihapus permanen." data-confirm-label="Hapus">
                                     @csrf
@@ -62,7 +67,7 @@
                         </td>
                     </tr>
                 @empty
-                    <tr><td colspan="{{ match ($catalog) { 'kantor' => 4, 'ip-kantor' => 3, default => 2 } }}">
+                    <tr><td colspan="{{ match ($catalog) { 'kantor' => 5, 'ip-kantor' => 3, default => 2 } }}">
                         <div class="admin-empty">
                             @include('partials.icon', ['icon' => $pageIcon])
                             <p>Belum ada data {{ $itemLabel }}.</p>
@@ -81,5 +86,8 @@
         <x-admin.drawer :id="'catalog-'.$editKey" :form-key="$editKey" :heading="'Ubah '.$itemLabel.' '.($record->name ?? $record->label)" :action="route('admin.catalog.update', [$catalog, $record])" submit="Simpan perubahan" :patch="true">
             @include('admin.catalog-fields', ['formKey' => $editKey, 'drawerId' => 'catalog-'.$editKey])
         </x-admin.drawer>
+        @if ($catalog === 'kantor')
+            @include('admin.wifi-drawer')
+        @endif
     @endforeach
 @endsection

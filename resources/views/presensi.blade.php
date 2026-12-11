@@ -110,6 +110,7 @@
                 </form>
             </dialog>
             <script type="application/json" data-offices>@json($offices)</script>
+            <script type="application/json" data-wfh-locations>@json($wfhLocations)</script>
         @endif
     </section>
 @endsection

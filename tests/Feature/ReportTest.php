@@ -17,6 +17,32 @@ class ReportTest extends TestCase
 {
     use RefreshDatabase;
 
+    public function test_wfh_names_and_wifi_outages_are_rendered_and_exported(): void
+    {
+        $employee = $this->employee('Pegawai WFH');
+        $location = $employee->wfhLocations()->create(['name' => 'Rumah', 'latitude' => -6.2, 'longitude' => 106.8]);
+        $attendance = $employee->attendances()->sole();
+        $attendance->update(['in_wfh_location_id' => $location->id, 'out_at' => now()->setTime(17, 0),
+            'out_mode' => 'WFO', 'out_wifi_outage' => true]);
+        $this->actingAs($employee)->get('/rekap')->assertOk()
+            ->assertSeeText('WFH · Rumah')->assertSeeText('IP luar, mode gangguan Wi-Fi');
+        foreach (['/rekap/unduh', '/rekap/unduh-lengkap'] as $url) {
+            [$headings, $values] = $this->readSheet($this->get($url)->assertOk())->toArray();
+            $row = array_combine($headings, $values);
+            $this->assertSame('WFH · Rumah', $row['Lokasi Masuk']);
+            $this->assertSame('IP luar, mode gangguan Wi-Fi', $row['Catatan Keluar']);
+            if ($url === '/rekap/unduh-lengkap') {
+                $this->assertSame('Tidak', $row['Gangguan Wi-Fi Masuk']);
+                $this->assertSame('Ya', $row['Gangguan Wi-Fi Keluar']);
+            }
+        }
+        $admin = User::factory()->create(['role' => 'admin', 'must_change_password' => false]);
+        $this->actingAs($admin)->delete("/admin/pegawai/{$employee->id}/lokasi-wfh/{$location->id}")
+            ->assertRedirect('/admin/pegawai');
+        $this->assertNull($attendance->fresh()->in_wfh_location_id);
+        $this->get('/rekap')->assertOk()->assertSeeText('WFH')->assertDontSeeText('WFH · Rumah');
+    }
+
     public function test_phase7b_invalid_download_period_is_reported_without_redirect(): void
     {
         $this->actingAs(User::factory()->create(['must_change_password' => false]));
@@ -133,6 +159,26 @@ class ReportTest extends TestCase
         $this->get('/rekap?start_date=2026-01-01&end_date=2026-04-03')->assertOk();
         $this->getJson('/rekap/unduh?start_date=2026-01-01&end_date=2026-04-04')
             ->assertUnprocessable()->assertJsonValidationErrors('end_date');
+    }
+
+    public function test_admin_report_pagination_retains_the_period_and_employee_filter(): void
+    {
+        $this->travelTo(now()->setDate(2026, 12, 11)->setTime(12, 0));
+        $employee = $this->employee('Pegawai arsip');
+        $this->employee('Pegawai lain');
+        foreach (range(1, 50) as $daysAgo) {
+            $date = now()->subDays($daysAgo);
+            $employee->attendances()->create(['date' => $date->toDateString(), 'in_at' => $date->setTime(8, 0), 'in_mode' => 'WFH']);
+        }
+        $this->actingAs(User::factory()->create(['role' => 'admin', 'must_change_password' => false]));
+        $filters = ['start_date' => '2026-10-22', 'end_date' => '2026-12-11', 'user_id' => $employee->id];
+        $next = route('rekap.index', $filters + ['page' => 2]);
+
+        $this->get(route('rekap.index', $filters))->assertOk()->assertSee($next)
+            ->assertViewHas('rows', fn ($rows) => $rows->total() === 51 && $rows->count() === 50);
+        $this->get($next)->assertOk()->assertViewHas('rows', fn ($rows) => $rows->currentPage() === 2
+            && $rows->count() === 1 && $rows->first()->user_id === $employee->id
+            && $rows->first()->date->toDateString() === '2026-12-11');
     }
 
     private function employee(string $name, array $data = []): User

@@ -1,14 +1,14 @@
 @php
     $at = $attendance->{$side.'_at'};
     $office = $attendance->{$side.'Office'};
-    $mode = $attendance->{$side.'_mode'};
+    $mode = $attendance->modeLabel($side);
     $distance = $attendance->{$side.'_distance_m'};
     $values = [
         'Waktu' => $at?->format('H:i:s') ?? '-',
-        'Lokasi' => $office?->name ?? $mode ?? '-',
+        'Lokasi' => ($mode === 'WFO' ? $office?->name : null) ?? $mode ?? '-',
         'Jarak' => $distance === null ? '-' : $distance.' m',
         'IP' => !$at ? '-' : ($attendance->{$side.'_ip_is_office'} ? 'Kantor' : 'Luar'),
-        'Catatan' => $attendance->{$side.'_note'},
+        'Catatan' => $attendance->locationNote($side),
     ];
 @endphp
 @foreach ($values as $label => $value)

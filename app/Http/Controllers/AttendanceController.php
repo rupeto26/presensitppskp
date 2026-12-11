@@ -51,17 +51,23 @@ class AttendanceController extends Controller
         return view('presensi', [
             'hasReference' => $hasReference,
             'offices' => $hasReference ? $service->activeOffices() : [],
+            'wfhLocations' => $hasReference && $settings->all()['wfh_allowed'] === '1'
+                ? $service->activeWfhLocations($user) : [],
             'maxGpsAccuracy' => $hasReference ? $settings->all()['max_gps_accuracy_m'] : null,
             'user' => $hasReference ? $user->loadMissing('unit') : $user,
         ]);
     }
 
-    public function status(Request $request, AttendanceService $service)
+    public function status(Request $request, AttendanceService $service, SettingService $settings)
     {
+        $user = $request->user();
+
         return response()->json([
-            'attendance' => $request->user()->attendances()->where('date', now()->toDateString())
+            'attendance' => $user->attendances()->where('date', now()->toDateString())
                 ->with(['inOffice', 'outOffice'])->first(),
             'offices' => $service->activeOffices(),
+            'wfh_locations' => $user->role === 'pegawai' && $settings->all()['wfh_allowed'] === '1'
+                ? $service->activeWfhLocations($user) : [],
         ])->header('Cache-Control', 'private, no-store');
     }
 

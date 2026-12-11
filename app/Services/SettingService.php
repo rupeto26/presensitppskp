@@ -19,7 +19,7 @@ class SettingService
         'max_gps_accuracy_m' => '150',
         'wfh_allowed' => '1',
         'risk_flag_threshold' => '40',
-        'risk_reject_threshold' => '0',
+        'risk_reject_threshold' => '55',
         'photo_retention_months' => '1',
     ];
 

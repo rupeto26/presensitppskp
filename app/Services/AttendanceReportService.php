@@ -10,7 +10,7 @@ class AttendanceReportService
 {
     public function query(User $user, array $filters, ?int $riskThreshold = null): Builder
     {
-        $query = Attendance::with(['user.unit', 'inOffice', 'outOffice'])
+        $query = Attendance::with(['user.unit', 'inOffice', 'outOffice', 'inWfhLocation', 'outWfhLocation'])
             ->whereBetween('date', [$filters['start_date'], $filters['end_date']])
             ->orderBy('date')->orderBy('id');
 
@@ -48,6 +48,7 @@ class AttendanceReportService
                     $headings[] = "Skor risiko {$side}";
                     $headings[] = "Kode sinyal {$side}";
                 }
+                $headings[] = "Gangguan Wi-Fi {$side}";
             }
         }
 
@@ -67,15 +68,15 @@ class AttendanceReportService
         foreach (['in' => 'masuk', 'out' => 'keluar'] as $side => $label) {
             $at = $attendance->{$side.'_at'};
             $office = $attendance->{$side.'Office'};
-            $mode = $attendance->{$side.'_mode'};
-            $location = $office ? "{$mode} ({$office->name})" : $mode;
+            $mode = $attendance->modeLabel($side);
+            $location = $mode === 'WFO' && $office ? "{$mode} ({$office->name})" : $mode;
 
             array_push($row,
                 $at?->format('H:i:s'),
                 $location,
                 $attendance->{$side.'_distance_m'},
                 $at ? ($attendance->{$side.'_ip_is_office'} ? 'Kantor' : 'Luar') : null,
-                $attendance->{$side.'_note'},
+                $attendance->locationNote($side),
             );
 
             if ($detailed) {
@@ -94,6 +95,9 @@ class AttendanceReportService
                 if ($score !== null && $score >= $riskThreshold) {
                     $riskNotes[] = "Lokasi perlu dicek (skor {$score}) saat {$label}";
                 }
+            }
+            if ($detailed) {
+                $row[] = $attendance->{$side.'_wifi_outage'} ? 'Ya' : 'Tidak';
             }
         }
 

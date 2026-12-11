@@ -29,6 +29,12 @@ class AdminCatalogController extends Controller
     {
         [$class, $title, $fields] = self::CATALOGS[$catalog];
         $query = $class::query()->orderBy('id');
+        if ($catalog === 'kantor') {
+            $query->with([
+                'outageBy:id,name',
+                'outageLogs' => fn ($logs) => $logs->with('user:id,name')->latest('id')->limit(10),
+            ]);
+        }
 
         return view('admin.catalog', [
             'catalog' => $catalog,
@@ -79,6 +85,40 @@ class AdminCatalogController extends Controller
         });
 
         return $this->back($catalog, 'Data berhasil dihapus.');
+    }
+
+    public function wifiOutage(Request $request, string $record)
+    {
+        $id = $this->recordId($record);
+        $starting = $request->isMethod('POST');
+        $request->merge(['_form' => 'wifi-'.$id]);
+        DB::transaction(function () use ($request, $id, $starting) {
+            $office = Office::query()->lockForUpdate()->findOrFail($id);
+            abort_unless($office->is_active, 422, 'Kantor nonaktif. Status gangguan Wi-Fi tidak dapat diubah.');
+
+            $reason = null;
+            if ($starting) {
+                try {
+                    $reason = $request->validate(['reason' => ['required', 'string', 'min:3', 'max:255']])['reason'];
+                } catch (ValidationException $exception) {
+                    throw $exception->redirectTo($this->adminListUrl('admin.catalog.index', ['kantor']));
+                }
+            }
+
+            $office->update([
+                'wifi_outage_until' => $starting ? now('Asia/Jakarta')->setTime(23, 59, 59)->setTimezone(config('app.timezone')) : null,
+                'wifi_outage_reason' => $reason,
+                'wifi_outage_by' => $starting ? $request->user()->id : null,
+            ]);
+            $office->outageLogs()->create([
+                'action' => $starting ? 'start' : 'end',
+                'reason' => $reason,
+                'user_id' => $request->user()->id,
+            ]);
+        });
+
+        return $this->back('kantor', $starting ? 'Mode gangguan Wi-Fi diaktifkan.' : 'Gangguan Wi-Fi diakhiri.')
+            ->with('highlight', $id);
     }
 
     private function back(string $catalog, string $message)

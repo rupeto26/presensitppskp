@@ -10,7 +10,7 @@
             'jam_batas_masuk_keluar' => ['Batas masuk dan keluar', 'Mulai jam ini, sistem mencatat presensi sebagai presensi keluar.'],
             'face_threshold' => ['Ambang kecocokan wajah', 'Sistem hanya menerima jarak wajah yang sama dengan atau di bawah nilai ini.'],
             'max_gps_accuracy_m' => ['Batas akurasi GPS (m)', 'Sistem menolak sampel terbaik jika simpangan GPS-nya melebihi batas ini.'],
-            'wfh_allowed' => ['Izinkan WFH', 'Jika diizinkan, pegawai dapat mengambil presensi di luar radius kantor.'],
+            'wfh_allowed' => ['Izinkan presensi di lokasi WFH', 'Jika tidak diizinkan, presensi hanya sah di kantor.'],
             'risk_flag_threshold' => ['Ambang tandai risiko', 'Skor yang mencapai ambang ini ditandai untuk diperiksa di rekap.'],
             'risk_reject_threshold' => ['Ambang tolak risiko', 'Gunakan 0 untuk menonaktifkan penolakan atau nilai minimal sebesar ambang penandaan.'],
             'photo_retention_months' => ['Simpan foto presensi (bulan)', 'Foto presensi lebih lama dari batas ini dihapus otomatis tiap tanggal 1. Unduh rekap dulu jika perlu arsip.'],

@@ -260,7 +260,7 @@ if (document.querySelector('[data-office-map]')) {
     import('./map').then(module => module.officeMaps()).catch(error => {
         console.error(error);
         for (const status of document.querySelectorAll('[data-map-status]')) {
-            status.textContent = 'Peta gagal dimuat. Masukkan koordinat kantor secara manual.';
+            status.textContent = 'Peta gagal dimuat. Masukkan koordinat secara manual.';
         }
     });
 }

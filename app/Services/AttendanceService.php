@@ -4,7 +4,6 @@ namespace App\Services;
 
 use App\Models\Attendance;
 use App\Models\Office;
-use App\Models\OfficeIp;
 use App\Models\User;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
@@ -60,20 +59,30 @@ class AttendanceService
                     }
                 }
 
-                $atOffice = $office !== null && $distance <= $office->radius_m;
-                if (! $atOffice && $settings['wfh_allowed'] === '0') {
-                    throw ValidationException::withMessages(['latitude' => 'Presensi di luar radius kantor tidak diizinkan.']);
+                $inRadius = $office !== null && $distance <= $office->radius_m;
+                $officeIp = $office !== null && $this->ips->matches($ip, $office->ips()->sharedLock()->pluck('cidr'));
+                $wifiOutage = $inRadius && ! $officeIp && $office->wifiOutageActive();
+                $wfo = $inRadius && ($officeIp || $wifiOutage);
+                $wfhLocation = null;
+                if (! $wfo && $settings['wfh_allowed'] === '1') {
+                    $wfhDistance = null;
+                    foreach ($this->activeWfhLocations($lockedUser, lock: true) as $candidate) {
+                        $meters = $this->geo->distance($input['latitude'], $input['longitude'], $candidate->latitude, $candidate->longitude);
+                        if ($meters <= $candidate->radius_m && ($wfhDistance === null || $meters < $wfhDistance)) {
+                            $wfhLocation = $candidate;
+                            $wfhDistance = $meters;
+                        }
+                    }
+                }
+                if (! $wfo && ! $wfhLocation) {
+                    throw ValidationException::withMessages(['latitude' => $inRadius
+                        ? 'Sambungkan ke Wi-Fi kantor untuk presensi WFO.'
+                        : 'Anda berada di luar radius kantor dan lokasi WFH yang terdaftar.']);
                 }
 
-                $officeIp = $this->ips->matches($ip, OfficeIp::whereIn('office_id', $offices->modelKeys())->pluck('cidr'));
-                $note = match (true) {
-                    $atOffice && ! $officeIp => 'GPS di area kantor, IP bukan jaringan kantor.',
-                    ! $atOffice && $officeIp => 'IP jaringan kantor, GPS di luar area kantor.',
-                    default => null,
-                };
                 $pending = [
                     'at' => $now->toDateTimeString(),
-                    'mode' => $atOffice ? 'WFO' : 'WFH',
+                    'mode' => $wfo ? 'WFO' : 'WFH',
                     'distance_m' => $distance,
                     'office' => $office?->name,
                     'ip_is_office' => $officeIp,
@@ -89,7 +98,7 @@ class AttendanceService
                     throw ValidationException::withMessages(['face_descriptor' => 'Wajah tidak cocok dengan referensi.']);
                 }
 
-                $risk = $this->locationRisk->assess($lockedUser, $input, $atOffice, $officeIp, $now);
+                $risk = $this->locationRisk->assess($lockedUser, $input, $wfo, $officeIp, $now);
                 $rejectThreshold = (int) $settings['risk_reject_threshold'];
                 if ($rejectThreshold > 0 && $risk['score'] >= $rejectThreshold) {
                     throw ValidationException::withMessages(['latitude' => 'Lokasi tidak dapat diverifikasi, hubungi admin']);
@@ -120,12 +129,14 @@ class AttendanceService
                     'accuracy_m' => $input['accuracy'],
                     'distance_m' => $pending['distance_m'],
                     'office_id' => $office?->id,
+                    'wfh_location_id' => $wfhLocation?->id,
+                    'wifi_outage' => $wifiOutage,
                     'ip' => $ip,
                     'ip_is_office' => $officeIp,
                     'mode' => $pending['mode'],
                     'photo_path' => $newPath,
                     'face_distance' => $faceDistance,
-                    'note' => $note,
+                    'note' => $wifiOutage ? Attendance::WIFI_OUTAGE_NOTE : null,
                     'risk_score' => $risk['score'],
                     'risk_flags' => $risk['flags'],
                 ] as $field => $value) {
@@ -140,7 +151,7 @@ class AttendanceService
 
                 $attendance->save();
 
-                return ['side' => $side, 'attendance' => $attendance->load(['inOffice', 'outOffice'])];
+                return ['side' => $side, 'attendance' => $attendance->refresh()->load(['inOffice', 'outOffice', 'inWfhLocation', 'outWfhLocation'])];
             });
         } catch (Throwable $exception) {
             if ($newPath) {
@@ -161,5 +172,12 @@ class AttendanceService
     {
         return Office::query()->where('is_active', true)->orderBy('id')
             ->when($lock, fn ($query) => $query->sharedLock())->get();
+    }
+
+    public function activeWfhLocations(User $user, bool $lock = false)
+    {
+        return $user->wfhLocations()->where('is_active', true)->orderBy('id')
+            ->when($lock, fn ($query) => $query->sharedLock())
+            ->get(['id', 'name', 'latitude', 'longitude', 'radius_m']);
     }
 }

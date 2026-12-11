@@ -27,6 +27,7 @@ class AdminPresensiTest extends TestCase
         Storage::fake('local');
         $this->admin = User::factory()->create(['role' => 'admin', 'must_change_password' => false]);
         $this->employee = User::factory()->create(['must_change_password' => false, 'face_descriptor' => array_fill(0, 128, 0)]);
+        $this->employee->wfhLocations()->create(['name' => 'Rumah', 'latitude' => -6.2, 'longitude' => 106.8, 'radius_m' => 150]);
         $this->actingAs($this->admin);
         $this->travelTo(now()->setTime(8, 0));
     }
@@ -105,6 +106,7 @@ class AdminPresensiTest extends TestCase
     public function test_S08_wfh_can_be_disabled_and_reenabled_immediately(): void
     {
         Office::create($this->officeFields());
+        $this->employee->wfhLocations()->create(['name' => 'Rumah lain', 'latitude' => -6.3, 'longitude' => 106.8]);
         $this->patch('/admin/setting', ['wfh_allowed' => '0'])->assertRedirect('/admin/setting');
         $this->recordAt(8, 0, ['latitude' => -6.3])->assertUnprocessable()->assertJsonValidationErrors('latitude');
         $this->assertDatabaseCount('attendances', 0);
@@ -155,6 +157,7 @@ class AdminPresensiTest extends TestCase
     public function test_K01_created_office_is_used_on_next_attendance(): void
     {
         $this->post('/admin/kantor', $this->officeFields())->assertRedirect('/admin/kantor');
+        $this->allowLocalIp(Office::sole());
         $this->recordAt(8)->assertOk()->assertJsonPath('attendance.in_office_id', Office::sole()->id)
             ->assertJsonPath('attendance.in_mode', 'WFO');
     }
@@ -176,6 +179,7 @@ class AdminPresensiTest extends TestCase
     public function test_K03_inactive_office_is_excluded_but_remains_in_history(): void
     {
         $office = Office::create($this->officeFields());
+        $this->allowLocalIp($office);
         $this->recordAt(8)->assertOk()->assertJsonPath('attendance.in_office_id', $office->id);
         $this->actingAs($this->admin)->patch('/admin/kantor/'.$office->id, ['is_active' => false] + $this->officeFields())
             ->assertRedirect('/admin/kantor')->assertSessionHasNoErrors();
@@ -186,6 +190,7 @@ class AdminPresensiTest extends TestCase
     public function test_K04_used_office_cannot_be_deleted(): void
     {
         $office = Office::create($this->officeFields());
+        $this->allowLocalIp($office);
         $this->recordAt(8)->assertOk();
         $this->actingAs($this->admin)->deleteJson('/admin/kantor/'.$office->id)->assertUnprocessable()
             ->assertJsonPath('errors.record.0', 'Kantor sudah tercatat dalam presensi. Nonaktifkan kantor untuk mengeluarkannya dari pilihan presensi.');
@@ -197,6 +202,7 @@ class AdminPresensiTest extends TestCase
     public function test_K05_next_attendance_uses_the_updated_radius(): void
     {
         $office = Office::create($this->officeFields());
+        $this->allowLocalIp($office);
         $this->recordAt(8, 0, ['latitude' => -6.201])->assertOk()->assertJsonPath('attendance.in_mode', 'WFH');
         $this->actingAs($this->admin)->patch('/admin/kantor/'.$office->id, ['radius_m' => 150] + $this->officeFields())
             ->assertRedirect('/admin/kantor')->assertSessionHasNoErrors();
@@ -281,7 +287,8 @@ class AdminPresensiTest extends TestCase
         $this->withServerVariables(['REMOTE_ADDR' => '203.0.113.9']);
         $this->recordAt(8)->assertOk()->assertJsonPath('attendance.in_ip_is_office', true);
         $this->actingAs($this->admin)->delete('/admin/ip-kantor/'.$ip->id)->assertRedirect('/admin/ip-kantor')->assertSessionHasNoErrors();
-        $this->recordAt(16)->assertOk()->assertJsonPath('attendance.out_ip_is_office', false);
+        $this->recordAt(16)->assertOk()->assertJsonPath('attendance.out_ip_is_office', false)
+            ->assertJsonPath('attendance.out_mode', 'WFH');
         $this->get('/rekap')->assertOk()->assertSeeText('Luar');
     }
 
@@ -291,7 +298,7 @@ class AdminPresensiTest extends TestCase
         $inactive = Office::create(['name' => 'Kantor nonaktif', 'is_active' => false] + $this->officeFields());
         $inactive->ips()->create(['cidr' => '203.0.113.0/24', 'label' => 'Uji']);
         $this->withServerVariables(['REMOTE_ADDR' => '203.0.113.9']);
-        $this->recordAt(8)->assertOk()->assertJsonPath('attendance.in_mode', 'WFO')->assertJsonPath('attendance.in_ip_is_office', false);
+        $this->recordAt(8)->assertOk()->assertJsonPath('attendance.in_mode', 'WFH')->assertJsonPath('attendance.in_ip_is_office', false);
         $this->get('/rekap')->assertOk()->assertSeeText('Luar');
     }
 
@@ -325,6 +332,11 @@ class AdminPresensiTest extends TestCase
     private function officeFields(): array
     {
         return ['name' => 'Kantor uji', 'latitude' => -6.2, 'longitude' => 106.8, 'radius_m' => 100, 'is_active' => true];
+    }
+
+    private function allowLocalIp(Office $office): void
+    {
+        $office->ips()->create(['cidr' => '127.0.0.1/32', 'label' => 'Lokal']);
     }
 
     private function recordAt(int $hour, int $minute = 0, array $overrides = []): TestResponse

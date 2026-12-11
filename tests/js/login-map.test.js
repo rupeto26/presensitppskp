@@ -4,6 +4,48 @@ import {
     geoToMap, introPlan, orientationToPointer, parallaxModes, parallaxOffset, parseDots, particleCount, spotlight,
 } from '../../resources/js/login-map.js';
 
+test('inisialisasi memasang satu handler per aksi pada pin kantor', async t => {
+    const clicks = [];
+    const label = { hidden: true };
+    const button = {
+        addEventListener: (event, callback) => { if (event === 'click') clicks.push(callback); },
+        setAttribute() {}, offsetWidth: 20, offsetHeight: 20,
+    };
+    const bounds = { top: 0, left: 0, bottom: 100, right: 100 };
+    const office = {
+        querySelector: selector => selector === 'button' ? button : label,
+        addEventListener() {}, offsetLeft: 0, offsetTop: 0,
+    };
+    const map = {
+        querySelector: selector => selector === 'img' ? {} : office,
+        offsetLeft: 0, offsetTop: 0, style: { setProperty() {} },
+    };
+    const card = { dataset: { intro: 'off' }, getBoundingClientRect: () => bounds };
+    const backdrop = {
+        querySelector: () => map, getBoundingClientRect: () => bounds, addEventListener() {},
+        parentElement: { style: { removeProperty() {} } },
+    };
+    const globals = {
+        document: {
+            querySelector: () => backdrop, getElementById: () => card, addEventListener() {},
+            createElement: () => ({ setAttribute() {}, remove() {}, getContext: () => null }),
+            documentElement: { addEventListener() {} },
+        },
+        window: { matchMedia: () => ({ matches: true, addEventListener() {} }), addEventListener() {} },
+        ResizeObserver: class { observe() {} },
+    };
+    Object.assign(globalThis, globals);
+    t.after(() => { for (const name of Object.keys(globals)) delete globalThis[name]; });
+
+    await import('../../resources/js/login-map.js?initialization');
+
+    assert.equal(clicks.length, 1);
+    clicks[0]();
+    assert.equal(label.hidden, false);
+    clicks[0]();
+    assert.equal(label.hidden, true);
+});
+
 test('rencana intro hanya membuka splash login sekali per sesi tab', () => {
     const normal = { reducedMotion: false, hasErrors: false, splashSeen: false, isPasswordPage: false };
 

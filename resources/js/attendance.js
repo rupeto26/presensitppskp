@@ -200,22 +200,22 @@ async function verifyTurn(video, face, signal, instruct, frame) {
     }
 }
 
-function nearestOffice(sample, offices) {
+function nearestLocation(sample, locations, withinRadius = false) {
     const rad = degrees => degrees * Math.PI / 180;
     let nearest = null;
     let distance = Infinity;
-    for (const office of offices) {
-        const lat = Number(office.latitude);
-        const lng = Number(office.longitude);
+    for (const location of locations) {
+        const lat = Number(location.latitude);
+        const lng = Number(location.longitude);
         const a = Math.sin(rad(lat - sample.lat) / 2) ** 2
             + Math.cos(rad(lat)) * Math.cos(rad(sample.lat)) * Math.sin(rad(lng - sample.lng) / 2) ** 2;
         const meters = Math.round(12742000 * Math.asin(Math.sqrt(Math.min(1, a))));
-        if (meters < distance) {
-            nearest = office;
+        if ((!withinRadius || meters <= location.radius_m) && meters < distance) {
+            nearest = location;
             distance = meters;
         }
     }
-    return { office: nearest, distance };
+    return { location: nearest, distance };
 }
 
 function describeLocation(record) {
@@ -246,6 +246,7 @@ export function initAttendance(root) {
     const gpsProgress = find('[data-gps-progress]');
     const gpsDots = Array.from(gpsProgress.children);
     const offices = JSON.parse(find('[data-offices]').textContent);
+    const wfhLocations = JSON.parse(find('[data-wfh-locations]').textContent);
     const maxAccuracy = Number(root.dataset.maxGpsAccuracy);
     let run;
     let gpsRun;
@@ -281,14 +282,16 @@ export function initAttendance(root) {
         find('[data-summary-distance]').textContent = distance == null ? '-' : `${distance} m`;
     }
 
-    function showDistance(office, distance) {
-        const outside = office && distance != null && distance > office.radius_m;
+    function showDistance(office, distance, wfhLocation) {
+        const inOffice = office && distance != null && distance <= office.radius_m;
         const distanceBox = find('[data-distance-box]');
-        if (outside) distanceBox.dataset.state = 'outside';
+        if (!inOffice && !wfhLocation) distanceBox.dataset.state = 'outside';
         else delete distanceBox.dataset.state;
-        find('[data-distance-label]').textContent = office && distance != null
-            ? `${distance} m dari ${office.name}${outside ? ', di luar radius' : ''}`
-            : 'Tidak ada kantor aktif.';
+        let label = 'Di luar radius lokasi WFH. Tidak ada kantor aktif.';
+        if (inOffice) label = `${distance} m dari ${office.name}`;
+        else if (wfhLocation) label = `Di lokasi WFH: ${wfhLocation.name}`;
+        else if (office && distance != null) label = `${distance} m dari ${office.name}, di luar radius`;
+        find('[data-distance-label]').textContent = label;
     }
 
     function hideGpsProgress() {
@@ -313,15 +316,16 @@ export function initAttendance(root) {
         if (best === displayedSample) return;
 
         displayedSample = best;
-        const { office, distance } = nearestOffice(best, offices);
+        const { location: office, distance } = nearestLocation(best, offices);
+        const { location: wfhLocation } = nearestLocation(best, wfhLocations, true);
         showLocationSummary(best.accuracy, office?.name, office ? distance : null);
-        showDistance(office, distance);
+        showDistance(office, distance, wfhLocation);
         locationPanel.hidden = false;
         const mapNode = find('[data-map]');
         const mapStatus = find('[data-map-status]');
         try {
-            if (updateMap) updateMap(best, office);
-            else updateMap = attendanceMap(mapNode, best, office, mapStatus);
+            if (updateMap) updateMap(best, office, wfhLocation);
+            else updateMap = attendanceMap(mapNode, best, office, mapStatus, wfhLocations, wfhLocation);
         } catch (error) {
             console.error(error);
             mapStatus.textContent = 'Peta gagal ditampilkan. Jarak dan akurasi tetap tersedia.';
@@ -479,7 +483,7 @@ export function initAttendance(root) {
                 };
                 reloadOnRetry = [401, 419].includes(response.status);
                 throw new Error(response.status === 422
-                    ? Object.values(data.errors ?? {}).flat().join(' ') || 'Data presensi tidak valid. Ulangi verifikasi.'
+                    ? Object.values(data.errors ?? {}).flat().join(' ') || data.message || 'Data presensi tidak valid. Ulangi verifikasi.'
                     : messages[response.status] ?? 'Server gagal menyimpan presensi. Coba lagi.');
             }
             const record = data.attendance;
@@ -487,8 +491,9 @@ export function initAttendance(root) {
             const field = name => record[`${side}_${name}`];
             const office = field('office');
             const distance = field('distance_m');
+            const wfhLocation = field('wfh_location');
             showLocationSummary(field('accuracy_m'), office?.name, distance);
-            showDistance(office, distance);
+            showDistance(office, distance, wfhLocation);
             find('[data-summary-network]').textContent = field('ip_is_office') ? 'Kantor' : 'Luar kantor';
             fillAttendanceResult(result, { side, at: field('at'), mode: field('mode'), officeName: office?.name });
             payload = null;

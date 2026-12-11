@@ -97,3 +97,38 @@ Admin adalah pengelola, bukan pegawai yang presensi.
 - Admin tidak muncul sebagai pilihan di filter "Pegawai" pada rekap dan tidak ikut di unduhan Excel kecuali punya data presensi lama (data lama tetap ditampilkan, tidak dihapus).
 - Form pegawai: saat role diubah menjadi admin, bagian "Daftarkan wajah referensi" tidak ditampilkan untuk admin; wajah referensi yang sudah ada tidak dihapus.
 - Beranda/landing (`/`) mengarah sesuai peran.
+
+## Aturan lokasi v2: WFO wajib IP kantor, mode gangguan Wi-Fi, lokasi WFH per pegawai (2026-12-11, keputusan pemilik)
+
+Menggantikan aturan lama "di luar radius = WFH bila `wfh_allowed`" dan "IP luar di radius = WFO bertanda".
+
+**Penentuan hasil presensi (server, di dalam transaksi `AttendanceService::record`, urutan tetap):**
+1. Cari kantor aktif terdekat. `inRadius` = jarak <= radius kantor itu. `officeIp` = IP klien cocok dengan salah satu CIDR milik **kantor terdekat itu** (bukan kantor lain).
+2. `inRadius` dan `officeIp` → **WFO** biasa.
+3. `inRadius`, bukan `officeIp`, dan kantor itu sedang **gangguan Wi-Fi** (`wifi_outage_until` > sekarang) → **WFO** dengan `<side>_wifi_outage = true`, catatan "IP luar, mode gangguan Wi-Fi".
+4. Selain itu, bila `wfh_allowed` = 1 dan koordinat berada di dalam radius salah satu **lokasi WFH aktif milik pegawai itu sendiri** (lokasi terdekat yang memenuhi) → **WFH**, simpan `<side>_wfh_location_id`.
+5. Selain itu **ditolak** (422, tanpa menyimpan apa pun, tanpa foto tersimpan):
+   - bila `inRadius` tapi bukan `officeIp` (tanpa gangguan): "Sambungkan ke Wi-Fi kantor untuk presensi WFO."
+   - selain itu: "Anda berada di luar radius kantor dan lokasi WFH yang terdaftar."
+- Skor risiko lokasi tetap dihitung untuk semua hasil yang diterima; `risk_reject_threshold` tetap menolak skor tinggi (juga selama gangguan Wi-Fi). Bobot `IP_MISMATCH` (40) kini hanya mungkin terjadi pada kasus 3.
+- **Bawaan `risk_reject_threshold` berubah dari 0 ke 55** (`SettingService::DEFAULTS`). Validasi kombinasi lama tetap (0 atau >= ambang tandai).
+- Pengaturan `wfh_allowed` berlabel "Izinkan presensi di lokasi WFH", keterangan "Jika tidak diizinkan, presensi hanya sah di kantor." Nilai 0 mematikan langkah 4 untuk semua pegawai tanpa menghapus data lokasi.
+- Konflik presensi ulang (409 + `confirm_overwrite` + `confirm_target`) tetap; penentuan hasil di atas dihitung ulang saat konfirmasi.
+
+**Mode gangguan Wi-Fi (per kantor)**
+- Kolom baru di `offices`: `wifi_outage_until` (datetime null), `wifi_outage_reason` (string 255 null), `wifi_outage_by` (FK users null, nullOnDelete).
+- Tabel baru `office_wifi_outage_logs`: `id`, `office_id` (FK cascade), `user_id` (FK users null, nullOnDelete), `action` enum `start|end`, `reason` (string 255 null), `created_at`.
+- Admin menyalakan dengan alasan wajib (3 sampai 255 karakter): `wifi_outage_until` = hari ini 23:59:59 Asia/Jakarta. Mematikan: `wifi_outage_until` = null. Setiap nyala/mati menulis log. Mati otomatis karena waktu tidak menulis log (tidak ada cron).
+- Kantor nonaktif tidak bisa dinyalakan gangguannya.
+- Rekap: presensi dengan `<side>_wifi_outage` menampilkan catatan "IP luar, mode gangguan Wi-Fi"; unduhan lengkap punya kolom "Gangguan Wi-Fi Masuk/Keluar" (Ya/Tidak).
+
+**Lokasi WFH per pegawai**
+- Tabel baru `wfh_locations`: `id`, `user_id` (FK users cascadeOnDelete), `name` (string 100), `latitude` decimal(10,7), `longitude` decimal(10,7), `radius_m` unsigned int (20 sampai 1000, bawaan 100), `is_active` bool default true, timestamps. Satu pegawai maksimal 5 lokasi.
+- Kolom baru di `attendances`: `<side>_wfh_location_id` (FK wfh_locations null, nullOnDelete), `<side>_wifi_outage` (bool default false).
+- Hanya untuk akun peran `pegawai`. Admin mengelola lewat panel Pegawai; pegawai tidak bisa mengubahnya.
+- Rekap dan unduhan: mode WFH menampilkan "WFH · <nama lokasi>" (nama lokasi saat ini; bila lokasi sudah dihapus: "WFH").
+
+**Halaman Presensi Daring (pegawai)**
+- Data lokasi untuk peta dan kotak jarak: kantor aktif (seperti sekarang) + lokasi WFH aktif milik pegawai bila `wfh_allowed` = 1. Peta menggambar lingkaran lokasi WFH (warna emas `#B8860B`, garis putus-putus) selain lingkaran kantor.
+- Kotak jarak (hanya informasi, server tetap penentu): di dalam radius kantor "47 m dari <kantor>"; di dalam lokasi WFH "Di lokasi WFH: <nama>"; di luar keduanya "<jarak> m dari <kantor>, di luar radius" (latar merah v6.1).
+- Pesan 422 dari server tampil apa adanya di status kamera/lokasi dan tombol ulangi tersedia.

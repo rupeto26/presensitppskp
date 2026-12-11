@@ -27,7 +27,9 @@
                     @php($max = $field === 'latitude' ? 90 : 180)
                     type="number" step="any" min="{{ -$max }}" max="{{ $max }}"
                 @elseif ($field === 'radius_m')
-                    type="number" step="1" min="1" max="5000"
+                    type="number" step="1" min="{{ $catalog === 'wfh' ? 20 : 1 }}" max="{{ $catalog === 'wfh' ? 1000 : 5000 }}"
+                @elseif ($field === 'name' && $catalog === 'wfh')
+                    maxlength="100"
                 @endif
                 @if ($invalid) aria-invalid="true" aria-describedby="{{ $id }}-error" @endif>
         @endif
@@ -40,9 +42,9 @@
 @endforeach
 @if ($catalog === 'ip-kantor')
     <div><button class="secondary" type="button" data-fill-ip="{{ $currentIp }}/{{ str_contains($currentIp, ':') ? 128 : 32 }}">Isi dengan IP saya</button></div>
-@elseif ($catalog === 'kantor')
+@elseif (in_array($catalog, ['kantor', 'wfh'], true))
     <p class="quiet">Klik peta untuk mengisi koordinat, atau masukkan lintang dan bujur di atas.</p>
     <p data-office-coordinates role="status"></p>
-    <div class="map" data-office-map role="region" aria-label="Peta untuk memilih titik kantor"></div>
+    <div class="map" data-office-map role="region" aria-label="Peta untuk memilih titik {{ $catalog === 'wfh' ? 'WFH' : 'kantor' }}"></div>
     <p data-map-status role="status"></p>
 @endif

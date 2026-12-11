@@ -51,6 +51,17 @@ Route::middleware('auth')->group(function () {
                     Route::delete('/pegawai/{employee}', [AdminEmployeeController::class, 'destroy'])->name('employees.destroy');
                     Route::post('/pegawai/{employee}/reset-password', [AdminEmployeeController::class, 'resetPassword'])->name('employees.reset');
                     Route::post('/pegawai/{employee}/wajah', [AdminEmployeeController::class, 'face'])->name('employees.face');
+                    Route::post('/pegawai/{employee}/lokasi-wfh', [AdminEmployeeController::class, 'storeWfh'])
+                        ->whereNumber('employee')->name('employees.wfh.store');
+                    Route::patch('/pegawai/{employee}/lokasi-wfh/{location}', [AdminEmployeeController::class, 'updateWfh'])
+                        ->whereNumber(['employee', 'location'])->name('employees.wfh.update');
+                    Route::delete('/pegawai/{employee}/lokasi-wfh/{location}', [AdminEmployeeController::class, 'destroyWfh'])
+                        ->whereNumber(['employee', 'location'])->name('employees.wfh.destroy');
+
+                    Route::post('/kantor/{record}/gangguan-wifi', [AdminCatalogController::class, 'wifiOutage'])
+                        ->whereNumber('record')->name('offices.outage.start');
+                    Route::delete('/kantor/{record}/gangguan-wifi', [AdminCatalogController::class, 'wifiOutage'])
+                        ->whereNumber('record')->name('offices.outage.end');
 
                     Route::get('/setting', [AdminSettingController::class, 'index'])->name('settings.index');
                     Route::match(['post', 'patch'], '/setting', [AdminSettingController::class, 'update'])->name('settings.update');

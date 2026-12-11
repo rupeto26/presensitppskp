@@ -39,5 +39,7 @@
         @if ($attendance?->late_minutes > 0)<p class="status-warning">Terlambat {{ $attendance->late_minutes }} menit</p>@endif
         @if ($attendance?->early_leave_minutes > 0)<p class="status-warning">Pulang cepat {{ $attendance->early_leave_minutes }} menit</p>@endif
     </section>
-    <a class="button primary full" href="{{ route('presensi.show') }}">@include('partials.icon', ['icon' => 'camera']) Ambil Presensi {{ $sideLabel }}</a>
+    @if ($person->role === 'pegawai')
+        <a class="button primary full" href="{{ route('presensi.show') }}">@include('partials.icon', ['icon' => 'camera']) Ambil Presensi {{ $sideLabel }}</a>
+    @endif
 @endsection

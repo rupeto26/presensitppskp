@@ -17,10 +17,71 @@ class AttendanceTest extends TestCase
 {
     use RefreshDatabase;
 
+    public function test_location_v2_office_ip_outage_expiry_and_risk(): void
+    {
+        Storage::fake('local');
+        $this->actingAs($this->employee())->withServerVariables(['REMOTE_ADDR' => '192.0.2.4']);
+        $this->travelTo(now()->setDate(2026, 12, 11)->setTime(8, 0));
+        $office = Office::create(['name' => 'Kantor B', 'latitude' => -6.2, 'longitude' => 106.8, 'radius_m' => 100]);
+        Office::create(['name' => 'Kantor A', 'latitude' => -6.3, 'longitude' => 106.8, 'radius_m' => 100])
+            ->ips()->create(['cidr' => '192.0.2.0/24', 'label' => 'A']);
+        $wifi = 'Sambungkan ke Wi-Fi kantor untuk presensi WFO.';
+        $this->postJson('/presensi', $this->payload())->assertUnprocessable()->assertJsonPath('message', $wifi);
+        $this->assertDatabaseCount('attendances', 0);
+        $this->assertSame([], Storage::disk('local')->allFiles());
+
+        $office->forceFill(['wifi_outage_until' => now()->endOfDay()])->save();
+        $payload = $this->payload();
+        $payload['samples'][1]['lat'] = -6.2;
+        $this->postJson('/presensi', $payload)->assertUnprocessable()
+            ->assertJsonPath('message', 'Lokasi tidak dapat diverifikasi, hubungi admin');
+        $this->assertDatabaseCount('attendances', 0);
+        $this->assertSame([], Storage::disk('local')->allFiles());
+        $payload = $this->payload();
+        $this->postJson('/presensi', $payload)->assertOk()->assertJsonPath('attendance.in_wifi_outage', true)
+            ->assertJsonPath('attendance.in_note', 'IP luar, mode gangguan Wi-Fi');
+        $this->travel(1)->day();
+        $this->postJson('/presensi', $payload)->assertUnprocessable()->assertJsonPath('message', $wifi);
+        $office->ips()->create(['cidr' => '192.0.2.0/24', 'label' => 'B']);
+        $this->postJson('/presensi', $payload)->assertOk()->assertJsonPath('attendance.in_mode', 'WFO')
+            ->assertJsonPath('attendance.in_wifi_outage', false);
+    }
+
+    public function test_location_v2_wfh_requires_an_active_location_of_the_employee(): void
+    {
+        Storage::fake('local');
+        $employee = $this->employee();
+        $this->actingAs($employee);
+        $this->travelTo(now()->setTime(8, 0));
+        $outside = 'Anda berada di luar radius kantor dan lokasi WFH yang terdaftar.';
+        $coordinates = ['name' => 'Rumah', 'latitude' => -6.2, 'longitude' => 106.8, 'radius_m' => 100];
+        $this->postJson('/presensi', $this->payload())->assertUnprocessable()->assertJsonPath('message', $outside);
+        $this->employee()->wfhLocations()->create($coordinates);
+        $location = $employee->wfhLocations()->create($coordinates + ['is_active' => false]);
+        $this->postJson('/presensi', $this->payload())->assertUnprocessable()->assertJsonPath('message', $outside);
+        $location->update(['is_active' => true]);
+        app(SettingService::class)->update(['wfh_allowed' => false]);
+        $this->postJson('/presensi', $this->payload())->assertUnprocessable()->assertJsonPath('message', $outside);
+        $this->assertDatabaseCount('attendances', 0);
+        $this->assertSame([], Storage::disk('local')->allFiles());
+        app(SettingService::class)->update(['wfh_allowed' => true]);
+        $office = Office::create(['name' => 'Kantor', 'latitude' => -6.2, 'longitude' => 106.8, 'radius_m' => 100]);
+        $this->postJson('/presensi', $this->payload())->assertOk()->assertJsonPath('attendance.in_mode', 'WFH')
+            ->assertJsonPath('attendance.in_wfh_location_id', $location->id);
+        $this->assertSame([], Attendance::sole()->in_risk_flags);
+        $this->postJson('/presensi', $this->payload())->assertConflict();
+        $office->ips()->create(['cidr' => '127.0.0.1/32', 'label' => 'Kantor']);
+        $this->postJson('/presensi', $this->payload([
+            'confirm_overwrite' => true, 'confirm_target' => now()->toDateString().':in',
+        ]))->assertOk()->assertJsonPath('attendance.in_mode', 'WFO')
+            ->assertJsonPath('attendance.in_wfh_location_id', null);
+    }
+
     public function test_phase7b_office_deactivated_before_attendance_lock_is_not_used(): void
     {
         Storage::fake('local');
         $employee = $this->employee();
+        $this->registerWfh($employee);
         $office = Office::create(['name' => 'Kantor', 'latitude' => -6.2, 'longitude' => 106.8, 'radius_m' => 100]);
         User::retrieved(function (User $record) use ($employee, $office) {
             if ($record->is($employee)) {
@@ -35,7 +96,9 @@ class AttendanceTest extends TestCase
     public function test_phase7b_confirmation_cannot_overwrite_a_different_side_at_cutoff(): void
     {
         Storage::fake('local');
-        $this->actingAs($this->employee());
+        $employee = $this->employee();
+        $this->registerWfh($employee);
+        $this->actingAs($employee);
         $this->travelTo(now()->setDate(2026, 12, 10)->setTime(12, 0));
         $this->postJson('/presensi', $this->payload())->assertOk()->assertJsonPath('side', 'out');
         $outPhoto = Attendance::sole()->out_photo_path;
@@ -55,7 +118,9 @@ class AttendanceTest extends TestCase
     public function test_phase7b_jakarta_midnight_starts_a_new_attendance_day(): void
     {
         Storage::fake('local');
-        $this->actingAs($this->employee());
+        $employee = $this->employee();
+        $this->registerWfh($employee);
+        $this->actingAs($employee);
         $this->travelTo(\Illuminate\Support\Carbon::parse('2026-12-10 16:59:59 UTC'));
         $this->postJson('/presensi', $this->payload())->assertOk()->assertJsonPath('side', 'out')
             ->assertJsonPath('attendance.date', '2026-12-10');
@@ -129,16 +194,18 @@ class AttendanceTest extends TestCase
         Storage::fake('local');
         $employee = $this->employee();
         $office = Office::create(['name' => 'Kantor pusat', 'latitude' => -6.2, 'longitude' => 106.8, 'radius_m' => 100]);
+        $home = $this->registerWfh($employee, -6.3);
         $office->ips()->create(['cidr' => '203.0.113.0/24', 'label' => 'Jaringan']);
         Office::create(['name' => 'Kantor jauh', 'latitude' => -6.55, 'longitude' => 106.8, 'radius_m' => 100000]);
         Office::create(['name' => 'Kantor tutup', 'latitude' => -6.2, 'longitude' => 106.8, 'radius_m' => 500, 'is_active' => false]);
         $this->actingAs($employee)->withServerVariables(['REMOTE_ADDR' => '192.0.2.4'])->withHeader('X-Forwarded-For', '203.0.113.9');
 
         $this->travelTo(now()->setDate(2026, 12, 10)->setTime(8, 30));
+        $office->update(['wifi_outage_until' => now()->endOfDay()]);
         $this->postJson('/presensi', $this->payload())->assertOk()->assertJsonPath('side', 'in')
             ->assertJsonPath('attendance.in_mode', 'WFO')->assertJsonPath('attendance.in_office_id', $office->id)
             ->assertJsonPath('attendance.late_minutes', 15)
-            ->assertJsonPath('attendance.in_note', 'GPS di area kantor, IP bukan jaringan kantor.');
+            ->assertJsonPath('attendance.in_note', 'IP luar, mode gangguan Wi-Fi');
         $attendance = Attendance::sole();
         $first = $attendance->in_photo_path;
         $this->assertSame('192.0.2.4', $attendance->in_ip);
@@ -161,7 +228,7 @@ class AttendanceTest extends TestCase
         $this->postJson('/presensi', $this->payload(['latitude' => -6.3]))->assertOk()
             ->assertJsonPath('side', 'out')->assertJsonPath('attendance.out_mode', 'WFH')
             ->assertJsonPath('attendance.out_office_id', $office->id)
-            ->assertJsonPath('attendance.out_note', 'IP jaringan kantor, GPS di luar area kantor.')
+            ->assertJsonPath('attendance.out_wfh_location_id', $home->id)
             ->assertJsonPath('attendance.early_leave_minutes', 300);
 
         $this->travelTo(now()->setTime(17, 1));
@@ -183,6 +250,7 @@ class AttendanceTest extends TestCase
     {
         Storage::fake('local');
         $employee = $this->employee();
+        $this->registerWfh($employee);
         $this->actingAs($employee);
         $this->postJson('/presensi', $this->payload(['accuracy' => 151]))
             ->assertUnprocessable()->assertJsonValidationErrors('accuracy');
@@ -226,7 +294,9 @@ class AttendanceTest extends TestCase
     {
         Storage::fake('local');
         config(['trustedproxy.proxies' => ['192.0.2.4']]);
-        $this->actingAs($this->employee())->withServerVariables(['REMOTE_ADDR' => '192.0.2.4']);
+        $employee = $this->employee();
+        $this->registerWfh($employee);
+        $this->actingAs($employee)->withServerVariables(['REMOTE_ADDR' => '192.0.2.4']);
         $this->withHeader('X-Forwarded-For', '2001:db8::7')->post('/presensi', $this->payload())
             ->assertOk()->assertJsonStructure(['attendance']);
         $attendance = Attendance::sole();
@@ -241,6 +311,11 @@ class AttendanceTest extends TestCase
         ]);
     }
 
+    private function registerWfh(User $employee, float $latitude = -6.2): \App\Models\WfhLocation
+    {
+        return $employee->wfhLocations()->create(['name' => 'Rumah', 'latitude' => $latitude, 'longitude' => 106.8]);
+    }
+
     private function payload(array $overrides = []): array
     {
         return array_replace([
@@ -248,7 +323,7 @@ class AttendanceTest extends TestCase
             'longitude' => 106.8,
             'client_timezone' => 'Asia/Jakarta',
             'samples' => array_map(fn ($ts) => [
-                'lat' => $overrides['latitude'] ?? -6.2,
+                'lat' => ($overrides['latitude'] ?? -6.2) + ($ts === 4000 ? 0.00001 : 0),
                 'lng' => $overrides['longitude'] ?? 106.8,
                 'accuracy' => $overrides['accuracy'] ?? 20,
                 'ts' => $ts,

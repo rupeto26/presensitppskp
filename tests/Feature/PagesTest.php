@@ -14,6 +14,32 @@ class PagesTest extends TestCase
 {
     use RefreshDatabase;
 
+    public function test_location_v2_admin_markup_and_employee_location_privacy(): void
+    {
+        Storage::fake('local');
+        $admin = User::factory()->create(['role' => 'admin', 'must_change_password' => false]);
+        $employee = User::factory()->create(['must_change_password' => false, 'face_descriptor' => array_fill(0, 128, 0),
+            'reference_photo_path' => UploadedFile::fake()->image('wajah.jpg')->store('reference-photos', 'local')]);
+        \App\Models\Office::create(['name' => 'Kantor', 'latitude' => 0, 'longitude' => 0, 'radius_m' => 100]);
+        $this->actingAs($admin)->get('/admin/kantor')->assertOk()->assertSeeText(['Wi-Fi', 'Normal'])
+            ->assertSee('aria-label="Gangguan Wi-Fi"', false);
+        $this->get('/admin/pegawai')->assertOk()->assertSee('data-drawer-open="wfh-'.$employee->id.'"', false)
+            ->assertDontSee('data-drawer-open="wfh-'.$admin->id.'"', false);
+        $this->get('/admin/setting')->assertOk()->assertSeeText('Izinkan presensi di lokasi WFH')
+            ->assertSeeText('Jika tidak diizinkan, presensi hanya sah di kantor.');
+        $coordinates = ['latitude' => 1, 'longitude' => 1];
+        $employee->wfhLocations()->create($coordinates + ['name' => 'Rumah sendiri']);
+        $employee->wfhLocations()->create($coordinates + ['name' => 'Rumah nonaktif', 'is_active' => false]);
+        User::factory()->create()->wfhLocations()->create($coordinates + ['name' => 'Rumah orang lain']);
+        $this->actingAs($employee)->get('/presensi')->assertOk()->assertSee('Rumah sendiri')
+            ->assertDontSee('Rumah nonaktif')->assertDontSee('Rumah orang lain');
+        $this->getJson('/presensi/status')->assertOk()->assertJsonCount(1, 'wfh_locations')
+            ->assertJsonPath('wfh_locations.0.name', 'Rumah sendiri');
+        app(\App\Services\SettingService::class)->update(['wfh_allowed' => false]);
+        $this->get('/presensi')->assertOk()->assertDontSee('Rumah sendiri');
+        $this->getJson('/presensi/status')->assertOk()->assertJsonPath('wfh_locations', []);
+    }
+
     public function test_inner_shell_v6(): void
     {
         $employee = User::factory()->create(['must_change_password' => false]);

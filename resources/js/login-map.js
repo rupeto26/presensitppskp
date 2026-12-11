@@ -480,7 +480,6 @@ if (typeof document !== 'undefined') {
     if (backdrop) {
         const map = backdrop.querySelector('.auth-map');
         const office = map.querySelector('.auth-map-office');
-        bindOfficeLabel(office);
         const card = document.getElementById('isi');
         const motion = window.matchMedia('(prefers-reduced-motion: reduce)');
         bindOfficeLabel(office);

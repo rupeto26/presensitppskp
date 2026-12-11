@@ -4,7 +4,7 @@ export function initAdminUi() {
     for (const drawer of document.querySelectorAll('.drawer')) {
         const trigger = document.querySelector(`[data-drawer-open="${drawer.id}"]`);
         const open = () => {
-            const firstField = drawer.querySelector('input:not([type="hidden"]), select, textarea');
+            const firstField = drawer.querySelector(':is(input:not([type="hidden"]), select, textarea):not([hidden] *)');
             firstField?.setAttribute('autofocus', '');
             drawer.showModal();
         };
@@ -28,6 +28,23 @@ export function initAdminUi() {
 
     const autoopen = document.querySelector('.drawer[data-drawer-autoopen]');
     if (autoopen) document.querySelector(`[data-drawer-open="${autoopen.id}"]`).click();
+
+    for (const button of document.querySelectorAll('[data-wfh-edit]')) {
+        button.addEventListener('click', () => {
+            const drawer = button.closest('dialog');
+            const forms = drawer.querySelectorAll('[data-wfh-form]');
+            for (const form of forms) {
+                form.hidden = form.dataset.wfhForm !== button.dataset.wfhEdit;
+                if (!form.hidden) {
+                    form.dispatchEvent(new Event('wfh-form-shown'));
+                    form.elements.name.focus();
+                }
+            }
+            if (![...forms].some(form => !form.hidden)) {
+                drawer.querySelector('[data-wfh-edit]')?.focus();
+            }
+        });
+    }
 
     const positionPopover = popover => {
         const trigger = document.querySelector(`[popovertarget="${popover.id}"]`);
