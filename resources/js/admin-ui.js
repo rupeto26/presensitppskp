@@ -1,4 +1,5 @@
 import { reducedMotion } from './ui.js';
+import { validityPreset } from './wfh-validity.js';
 
 export function initAdminUi() {
     for (const drawer of document.querySelectorAll('.drawer')) {
@@ -69,6 +70,30 @@ export function initAdminUi() {
                 });
             }
         }
+    }
+
+    for (const group of document.querySelectorAll('[data-wfh-validity]')) {
+        const { valid_from: from, valid_until: until } = group.closest('form').elements;
+        const presets = [...group.querySelectorAll('[data-wfh-preset]')].map(chip => ({
+            chip, name: chip.dataset.wfhPreset,
+            dates: validityPreset(chip.dataset.wfhPreset, group.dataset.wfhValidity),
+        }));
+        const update = () => {
+            for (const { chip, name, dates } of presets) {
+                const matchesStart = name === 'open' ? from.value !== '' : from.value === dates.from;
+                chip.setAttribute('aria-pressed', String(matchesStart && until.value === dates.until));
+            }
+        };
+        from.addEventListener('input', update);
+        until.addEventListener('input', update);
+        for (const { chip, name, dates } of presets) {
+            chip.addEventListener('click', () => {
+                if (name !== 'open') from.value = dates.from;
+                until.value = dates.until;
+                update();
+            });
+        }
+        update();
     }
 
     const positionPopover = popover => {

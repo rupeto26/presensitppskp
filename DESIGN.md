@@ -248,3 +248,14 @@ Masalah v7.1: lima isian bertumpuk penuh lebar, peta kecil di bawah dan menampil
   - "Aktif" hanya muncul saat mengubah, sebagai sakelar (checkbox bergaya switch) "Lokasi aktif"; tambah baru selalu aktif (`is_active=1` hidden).
 - **Footer:** tambah: "Simpan lokasi" (merah). Ubah: "Batal" (sekunder) + "Simpan perubahan". Maksimal 5: form tambah diganti teks "Maksimal 5 lokasi. Hapus salah satu untuk menambah."
 - Fungsi parse koordinat ditaruh di modul JS murni (`resources/js/coordinates.js`) dan diuji node.
+
+## Masa berlaku di laci Lokasi WFH (v7.3, lihat SPEC "Masa berlaku lokasi WFH")
+- Form tambah/ubah, setelah baris Nama/Radius: label "Masa berlaku", dua isian tanggal berdampingan "Mulai" dan "Sampai" (1 kolom di < 560 px), lalu chip cepat: "Hari ini saja" (mulai = sampai = hari ini), "1 minggu" (hari ini s.d. +6 hari), "1 bulan" (hari ini s.d. +1 bulan -1 hari), "Tanpa batas" (sampai dikosongkan). Chip yang cocok dengan isian saat ini aria-pressed. Bawaan tambah: mulai hari ini, sampai kosong. Teks bantuan di bawah: "Di luar tanggal ini pegawai tidak bisa presensi dari lokasi ini."
+- Kartu lokasi: baris kecil tambahan, dan lencana status menggantikan Aktif/Nonaktif:
+  - nonaktif: "Nonaktif" (abu)
+  - belum mulai: "Mulai 20 Des" (emas, latar #FFF6CC teks #6B5200)
+  - berlaku dengan batas: "s.d. 31 Des" (hijau seperti Aktif)
+  - berlaku tanpa batas: "Aktif" (hijau)
+  - sudah lewat: "Berakhir" (abu)
+  Baris kecil: "Radius 300 m · 15 Des 2026 – 31 Des 2026" atau "Radius 300 m · Mulai 15 Des 2026, tanpa batas". Tanggal bahasa Indonesia.
+- Lencana angka di tombol rumah daftar pegawai menghitung lokasi yang berlaku hari ini.

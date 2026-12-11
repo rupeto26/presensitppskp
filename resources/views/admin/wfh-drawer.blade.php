@@ -21,13 +21,28 @@
             @else
                 <ul class="wfh-location-list">
                     @foreach ($locations as $location)
+                        @php
+                            $status = $location->validityStatus($today);
+                            $from = $location->valid_from->locale('id');
+                            $until = $location->valid_until?->locale('id');
+                            [$badge, $label] = match ($status) {
+                                'inactive' => ['badge-inactive', 'Nonaktif'],
+                                'upcoming' => ['badge-upcoming', 'Mulai '.$from->translatedFormat('j M')],
+                                'limited' => ['badge-positive', 's.d. '.$until->translatedFormat('j M')],
+                                'open' => ['badge-positive', 'Aktif'],
+                                'expired' => ['badge-inactive', 'Berakhir'],
+                            };
+                        @endphp
                         <li class="wfh-location-row">
                             <span class="wfh-location-icon">@include('partials.icon', ['icon' => 'home'])</span>
                             <div class="wfh-location-copy">
                                 <strong>{{ $location->name }}</strong>
-                                <p>Radius {{ $location->radius_m }} m · {{ number_format($location->latitude, 5, '.', '') }}, {{ number_format($location->longitude, 5, '.', '') }}</p>
+                                <p>{{ number_format($location->latitude, 5, '.', '') }}, {{ number_format($location->longitude, 5, '.', '') }}</p>
+                                <p>Radius {{ $location->radius_m }} m · {{ $until
+                                    ? $from->translatedFormat('j M Y').' – '.$until->translatedFormat('j M Y')
+                                    : 'Mulai '.$from->translatedFormat('j M Y').', tanpa batas' }}</p>
                             </div>
-                            <span class="admin-badge {{ $location->is_active ? 'badge-positive' : 'badge-inactive' }}">{{ $location->is_active ? 'Aktif' : 'Nonaktif' }}</span>
+                            <span class="admin-badge {{ $badge }}">{{ $label }}</span>
                             <div class="admin-actions">
                                 <button class="admin-icon" type="button" data-wfh-edit="{{ $wfhKey }}-{{ $location->id }}" aria-label="Ubah {{ $location->name }}" data-tooltip="Ubah">@include('partials.icon', ['icon' => 'pencil'])</button>
                                 <form method="post" action="{{ route('admin.employees.wfh.destroy', [$employee, $location]) }}"

@@ -31,7 +31,7 @@ class LocationRiskTest extends TestCase
             'must_change_password' => false,
             'face_descriptor' => array_fill(0, 128, 0),
         ]);
-        $this->employee->wfhLocations()->create(['name' => 'Rumah', 'latitude' => -6.2, 'longitude' => 106.8]);
+        $this->employee->wfhLocations()->create(['name' => 'Rumah', 'latitude' => -6.2, 'longitude' => 106.8, 'valid_from' => today()]);
     }
 
     public function test_R_IP_MISMATCH_requires_office_coordinates_and_no_active_office_ip(): void

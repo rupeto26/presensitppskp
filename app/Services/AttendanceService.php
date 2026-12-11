@@ -5,6 +5,7 @@ namespace App\Services;
 use App\Models\Attendance;
 use App\Models\Office;
 use App\Models\User;
+use Carbon\CarbonInterface;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
@@ -40,7 +41,7 @@ class AttendanceService
                 $lockedUser = User::query()->lockForUpdate()->findOrFail($user->id);
                 abort_unless($lockedUser->role === 'pegawai' && $lockedUser->is_active && ! $lockedUser->must_change_password, 403);
 
-                $now = now()->startOfSecond();
+                $now = now('Asia/Jakarta')->startOfSecond();
                 $date = $now->toDateString();
                 $side = $now->format('H:i') < $settings['jam_batas_masuk_keluar'] ? 'in' : 'out';
                 if (! empty($input['confirm_overwrite']) && isset($input['confirm_target'])
@@ -66,7 +67,7 @@ class AttendanceService
                 $wfhLocation = null;
                 if (! $wfo && $settings['wfh_allowed'] === '1') {
                     $wfhDistance = null;
-                    foreach ($this->activeWfhLocations($lockedUser, lock: true) as $candidate) {
+                    foreach ($this->activeWfhLocations($lockedUser, $now, lock: true) as $candidate) {
                         $meters = $this->geo->distance($input['latitude'], $input['longitude'], $candidate->latitude, $candidate->longitude);
                         if ($meters <= $candidate->radius_m && ($wfhDistance === null || $meters < $wfhDistance)) {
                             $wfhLocation = $candidate;
@@ -174,9 +175,9 @@ class AttendanceService
             ->when($lock, fn ($query) => $query->sharedLock())->get();
     }
 
-    public function activeWfhLocations(User $user, bool $lock = false)
+    public function activeWfhLocations(User $user, CarbonInterface $date, bool $lock = false)
     {
-        return $user->wfhLocations()->where('is_active', true)->orderBy('id')
+        return $user->wfhLocations()->validOn($date)->orderBy('id')
             ->when($lock, fn ($query) => $query->sharedLock())
             ->get(['id', 'name', 'latitude', 'longitude', 'radius_m']);
     }

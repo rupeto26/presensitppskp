@@ -55,7 +55,9 @@
                                 @if ($employee->role === 'pegawai')
                                     <button class="admin-icon" type="button" data-drawer-open="employee-face-{{ $employee->id }}" aria-haspopup="dialog" aria-label="Wajah referensi" data-tooltip="Wajah referensi">@include('partials.icon', ['icon' => 'camera'])</button>
                                     @php
-                                        $activeWfh = $employee->wfhLocations->where('is_active', true)->count();
+                                        $activeWfh = $employee->wfhLocations
+                                            ->filter(fn ($location) => in_array($location->validityStatus($today), ['limited', 'open'], true))
+                                            ->count();
                                     @endphp
                                     <button class="admin-icon" type="button" data-drawer-open="wfh-{{ $employee->id }}" aria-haspopup="dialog" aria-label="Lokasi WFH{{ $activeWfh ? ', '.$activeWfh.' aktif' : '' }}" data-tooltip="Lokasi WFH">
                                         @include('partials.icon', ['icon' => 'home'])

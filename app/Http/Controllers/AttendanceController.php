@@ -18,7 +18,7 @@ class AttendanceController extends Controller
     public function home(Request $request, SettingService $settings)
     {
         return view('beranda', [
-            'attendance' => $request->user()->attendances()->where('date', now()->toDateString())->first(),
+            'attendance' => $request->user()->attendances()->where('date', today('Asia/Jakarta')->toDateString())->first(),
             'sideLabel' => $this->sideLabel($settings),
         ]);
     }
@@ -38,7 +38,7 @@ class AttendanceController extends Controller
 
     private function sideLabel(SettingService $settings): string
     {
-        return now()->format('H:i') < $settings->all()['jam_batas_masuk_keluar'] ? 'Masuk' : 'Keluar';
+        return now('Asia/Jakarta')->format('H:i') < $settings->all()['jam_batas_masuk_keluar'] ? 'Masuk' : 'Keluar';
     }
 
     public function show(Request $request, AttendanceService $service, SettingService $settings, FaceMatcher $face)
@@ -52,7 +52,7 @@ class AttendanceController extends Controller
             'hasReference' => $hasReference,
             'offices' => $hasReference ? $service->activeOffices() : [],
             'wfhLocations' => $hasReference && $settings->all()['wfh_allowed'] === '1'
-                ? $service->activeWfhLocations($user) : [],
+                ? $service->activeWfhLocations($user, today('Asia/Jakarta')) : [],
             'maxGpsAccuracy' => $hasReference ? $settings->all()['max_gps_accuracy_m'] : null,
             'user' => $hasReference ? $user->loadMissing('unit') : $user,
         ]);
@@ -61,13 +61,14 @@ class AttendanceController extends Controller
     public function status(Request $request, AttendanceService $service, SettingService $settings)
     {
         $user = $request->user();
+        $today = today('Asia/Jakarta');
 
         return response()->json([
-            'attendance' => $user->attendances()->where('date', now()->toDateString())
+            'attendance' => $user->attendances()->where('date', $today->toDateString())
                 ->with(['inOffice', 'outOffice'])->first(),
             'offices' => $service->activeOffices(),
             'wfh_locations' => $user->role === 'pegawai' && $settings->all()['wfh_allowed'] === '1'
-                ? $service->activeWfhLocations($user) : [],
+                ? $service->activeWfhLocations($user, $today) : [],
         ])->header('Cache-Control', 'private, no-store');
     }
 

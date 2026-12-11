@@ -27,12 +27,16 @@ class PagesTest extends TestCase
             ->assertDontSee('data-drawer-open="wfh-'.$admin->id.'"', false);
         $this->get('/admin/setting')->assertOk()->assertSeeText('Izinkan presensi di lokasi WFH')
             ->assertSeeText('Jika tidak diizinkan, presensi hanya sah di kantor.');
-        $coordinates = ['latitude' => 1, 'longitude' => 1];
+        $this->travelTo(now()->setDate(2026, 12, 16)->setTime(8, 0));
+        $coordinates = ['latitude' => 1, 'longitude' => 1, 'valid_from' => '2026-12-15'];
         $employee->wfhLocations()->create($coordinates + ['name' => 'Rumah sendiri']);
         $employee->wfhLocations()->create($coordinates + ['name' => 'Rumah nonaktif', 'is_active' => false]);
         User::factory()->create()->wfhLocations()->create($coordinates + ['name' => 'Rumah orang lain']);
+        $employee->wfhLocations()->create(['name' => 'Rumah besok', 'valid_from' => '2026-12-17'] + $coordinates);
+        $employee->wfhLocations()->create($coordinates + ['name' => 'Rumah kemarin', 'valid_until' => '2026-12-15']);
         $this->actingAs($employee)->get('/presensi')->assertOk()->assertSee('Rumah sendiri')
-            ->assertDontSee('Rumah nonaktif')->assertDontSee('Rumah orang lain');
+            ->assertDontSee('Rumah nonaktif')->assertDontSee('Rumah orang lain')
+            ->assertDontSee('Rumah besok')->assertDontSee('Rumah kemarin');
         $this->getJson('/presensi/status')->assertOk()->assertJsonCount(1, 'wfh_locations')
             ->assertJsonPath('wfh_locations.0.name', 'Rumah sendiri');
         app(\App\Services\SettingService::class)->update(['wfh_allowed' => false]);

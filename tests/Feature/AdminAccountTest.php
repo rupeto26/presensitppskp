@@ -23,15 +23,20 @@ class AdminAccountTest extends TestCase
         $admin = User::factory()->create(['role' => 'admin', 'must_change_password' => false]);
         $employee = User::factory()->create(['must_change_password' => false]);
         $url = "/admin/pegawai/{$employee->id}/lokasi-wfh";
-        $valid = ['name' => 'Rumah', 'latitude' => -6.2, 'longitude' => 106.8, 'radius_m' => 100, 'is_active' => 1];
+        $valid = ['name' => 'Rumah', 'latitude' => -6.2, 'longitude' => 106.8, 'radius_m' => 100, 'is_active' => 1,
+            'valid_from' => '2020-01-01', 'valid_until' => '2020-01-02'];
         $this->actingAs($admin);
         foreach (['name' => ['', str_repeat('A', 101)], 'latitude' => [-91, 91], 'longitude' => [-181, 181],
-            'radius_m' => [19, 1001, 22.5], 'is_active' => [2]] as $field => $values) {
+            'radius_m' => [19, 1001, 22.5], 'is_active' => [2], 'valid_from' => ['', '2020-01-1', '2020-02-30'],
+            'valid_until' => ['02/01/2020']] as $field => $values) {
             foreach ($values as $value) {
                 $this->postJson($url, array_replace($valid, [$field => $value]))
                     ->assertUnprocessable()->assertJsonValidationErrors($field);
             }
         }
+        $this->postJson($url, array_replace($valid, ['valid_until' => '2019-12-31']))
+            ->assertUnprocessable()->assertJsonValidationErrors('valid_until')
+            ->assertJsonPath('errors.valid_until.0', 'Tanggal berakhir tidak boleh sebelum tanggal mulai.');
         $this->post($url, array_replace($valid, ['name' => '']))->assertRedirect('/admin/pegawai')
             ->assertSessionHasInput('_form', "wfh-{$employee->id}");
         $this->assertMatchesRegularExpression('/id="wfh-'.$employee->id.'"[^>]*data-drawer-autoopen/', $this->get('/admin/pegawai')->getContent());
@@ -42,12 +47,19 @@ class AdminAccountTest extends TestCase
         $this->get('/admin/pegawai')->assertSeeText('Maksimal 5 lokasi. Hapus salah satu untuk menambah.')
             ->assertDontSee('data-wfh-form="wfh-'.$employee->id.'"', false);
         $location = $employee->wfhLocations()->firstOrFail();
+        $this->assertSame('2020-01-01', $location->valid_from->toDateString());
+        $this->assertSame('2020-01-02', $location->valid_until->toDateString());
         $this->patch("$url/{$location->id}", array_replace($valid, ['name' => '']))->assertRedirect('/admin/pegawai')
             ->assertSessionHasInput('_form', "wfh-{$employee->id}-{$location->id}");
         $this->assertMatchesRegularExpression('/id="wfh-'.$employee->id.'"[^>]*data-drawer-autoopen/', $this->get('/admin/pegawai')->getContent());
-        $this->patch("$url/{$location->id}", array_replace($valid, ['name' => 'Rumah baru']))
+        $this->patch("$url/{$location->id}", array_replace($valid, [
+            'name' => 'Rumah baru', 'valid_from' => '2099-01-01', 'valid_until' => '',
+        ]))
             ->assertRedirect('/admin/pegawai')->assertSessionHasNoErrors();
-        $this->assertSame('Rumah baru', $location->fresh()->name);
+        $location->refresh();
+        $this->assertSame('Rumah baru', $location->name);
+        $this->assertSame('2099-01-01', $location->valid_from->toDateString());
+        $this->assertNull($location->valid_until);
         $other = User::factory()->create();
         $this->patchJson("/admin/pegawai/{$other->id}/lokasi-wfh/{$location->id}", $valid)->assertNotFound();
         $this->deleteJson("/admin/pegawai/{$other->id}/lokasi-wfh/{$location->id}")->assertNotFound();
@@ -425,7 +437,7 @@ class AdminAccountTest extends TestCase
     private function adminRequests(): array
     {
         $employee = User::factory()->create();
-        $location = $employee->wfhLocations()->create(['name' => 'Rumah uji', 'latitude' => -6.3, 'longitude' => 106.8]);
+        $location = $employee->wfhLocations()->create(['name' => 'Rumah uji', 'latitude' => -6.3, 'longitude' => 106.8, 'valid_from' => today()]);
         $attendance = $employee->attendances()->create(['date' => today()]);
         $office = Office::create(['name' => 'Kantor uji', 'latitude' => -6.2, 'longitude' => 106.8, 'radius_m' => 150]);
         $catalogs = [

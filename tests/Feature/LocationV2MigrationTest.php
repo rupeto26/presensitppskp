@@ -20,8 +20,10 @@ class LocationV2MigrationTest extends TestCase
     public function test_location_migration_can_be_reversed_and_reapplied(): void
     {
         $migration = require database_path('migrations/2026_12_11_000000_add_location_v2.php');
+        $validity = require database_path('migrations/2026_12_11_000001_add_validity_to_wfh_locations.php');
         $office = Office::create(['name' => 'Kantor lama', 'latitude' => 0, 'longitude' => 0, 'radius_m' => 100]);
 
+        $validity->down();
         $migration->down();
         try {
             $this->assertModelExists($office);
@@ -32,6 +34,7 @@ class LocationV2MigrationTest extends TestCase
             $this->assertFalse(Schema::hasColumn('attendances', 'out_wifi_outage'));
         } finally {
             $migration->up();
+            $validity->up();
         }
 
         $this->assertModelExists($office);

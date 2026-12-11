@@ -13,6 +13,16 @@
         $radius = $wfhValue('radius_m', 100);
         $latitude = $wfhValue('latitude');
         $longitude = $wfhValue('longitude');
+        $dates = [
+            'valid_from' => $record?->valid_from->toDateString() ?? $today->toDateString(),
+            'valid_until' => $record?->valid_until?->toDateString() ?? '',
+        ];
+        if ($activeForm) {
+            foreach ($dates as $field => $default) {
+                $value = old($field, $default);
+                $dates[$field] = is_string($value) ? $value : '';
+            }
+        }
         $center = $record ?? $firstLocation ?? $firstActiveOffice;
         $hasPoint = is_numeric($latitude) && abs((float) $latitude) <= 90
             && is_numeric($longitude) && abs((float) $longitude) <= 180;
@@ -47,6 +57,30 @@
             @endif
         </div>
     </div>
+    <fieldset class="wfh-validity drawer-field" data-wfh-validity="{{ $today->toDateString() }}"
+        aria-describedby="{{ $drawerId }}-validity-hint">
+        <legend>Masa berlaku</legend>
+        <div class="wfh-form-grid">
+            @foreach (['valid_from' => 'Mulai', 'valid_until' => 'Sampai'] as $field => $label)
+                <div class="drawer-field">
+                    <label for="{{ $drawerId }}-{{ $field }}">{{ $label }}</label>
+                    <input type="date" id="{{ $drawerId }}-{{ $field }}" name="{{ $field }}" value="{{ $dates[$field] }}"
+                        @required($field === 'valid_from')
+                        @if ($activeForm && $errors->has($field)) aria-invalid="true" aria-describedby="{{ $drawerId }}-{{ $field }}-error" @endif>
+                    @if ($activeForm)
+                        @error($field)<p id="{{ $drawerId }}-{{ $field }}-error" class="admin-field-error error">{{ $message }}</p>@enderror
+                    @endif
+                </div>
+            @endforeach
+        </div>
+        <div class="wfh-chips" role="group" aria-label="Pilihan masa berlaku">
+            @foreach (['today' => 'Hari ini saja', 'week' => '1 minggu', 'month' => '1 bulan', 'open' => 'Tanpa batas'] as $preset => $label)
+                <button type="button" data-wfh-preset="{{ $preset }}"
+                    aria-pressed="{{ $preset === 'open' && $dates['valid_from'] !== '' && $dates['valid_until'] === '' ? 'true' : 'false' }}">{{ $label }}</button>
+            @endforeach
+        </div>
+        <p id="{{ $drawerId }}-validity-hint" class="quiet wfh-map-note">Di luar tanggal ini pegawai tidak bisa presensi dari lokasi ini.</p>
+    </fieldset>
     <div class="drawer-field">
         <label for="{{ $drawerId }}-coordinates">Tempel koordinat atau tautan Google Maps</label>
         <input id="{{ $drawerId }}-coordinates" data-wfh-coordinates type="text" placeholder="-6.2088, 106.8456"

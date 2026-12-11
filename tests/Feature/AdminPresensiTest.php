@@ -27,7 +27,7 @@ class AdminPresensiTest extends TestCase
         Storage::fake('local');
         $this->admin = User::factory()->create(['role' => 'admin', 'must_change_password' => false]);
         $this->employee = User::factory()->create(['must_change_password' => false, 'face_descriptor' => array_fill(0, 128, 0)]);
-        $this->employee->wfhLocations()->create(['name' => 'Rumah', 'latitude' => -6.2, 'longitude' => 106.8, 'radius_m' => 150]);
+        $this->employee->wfhLocations()->create(['name' => 'Rumah', 'latitude' => -6.2, 'longitude' => 106.8, 'radius_m' => 150, 'valid_from' => today()]);
         $this->actingAs($this->admin);
         $this->travelTo(now()->setTime(8, 0));
     }
@@ -106,7 +106,7 @@ class AdminPresensiTest extends TestCase
     public function test_S08_wfh_can_be_disabled_and_reenabled_immediately(): void
     {
         Office::create($this->officeFields());
-        $this->employee->wfhLocations()->create(['name' => 'Rumah lain', 'latitude' => -6.3, 'longitude' => 106.8]);
+        $this->employee->wfhLocations()->create(['name' => 'Rumah lain', 'latitude' => -6.3, 'longitude' => 106.8, 'valid_from' => today()]);
         $this->patch('/admin/setting', ['wfh_allowed' => '0'])->assertRedirect('/admin/setting');
         $this->recordAt(8, 0, ['latitude' => -6.3])->assertUnprocessable()->assertJsonValidationErrors('latitude');
         $this->assertDatabaseCount('attendances', 0);

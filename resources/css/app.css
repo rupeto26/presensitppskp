@@ -700,6 +700,7 @@ dialog img { display: block; width: 100%; height: auto; aspect-ratio: 4 / 3; }
 .badge-dot::before { content: ''; width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
 .badge-positive { background: #e9f5f1; color: var(--green); }
 .badge-inactive { background: var(--bar); color: var(--text); }
+.badge-upcoming { background: #fff6cc; color: #6b5200; }
 .badge-admin { background: var(--nav); color: var(--accent); }
 .badge-employee { background: var(--bar); color: var(--nav); }
 .badge-missing { background: var(--danger-bg); color: var(--danger); }
@@ -784,6 +785,9 @@ body:has(.drawer[open]) { overflow: hidden; }
 .wfh-form h3 { font-size: 16px; color: var(--ink); overflow-wrap: anywhere; }
 .wfh-form-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; gap: 12px 20px; }
 .wfh-form .drawer-field { gap: 6px; }
+.wfh-validity { min-inline-size: 0; margin: 0; padding: 0; border: 0; }
+.wfh-validity legend { margin-block-end: 6px; padding: 0; color: var(--ink); font-weight: 700; }
+.wfh-validity input { width: 100%; min-width: 0; }
 .wfh-chips { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
 .wfh-chips button { min-height: 44px; padding: 4px 9px; border-radius: 999px; font-size: 13px; font-variant-numeric: tabular-nums; }
 .wfh-chips button[aria-pressed="true"] { color: var(--surface); border-color: var(--nav); background: var(--nav); }

@@ -132,3 +132,9 @@ Menggantikan aturan lama "di luar radius = WFH bila `wfh_allowed`" dan "IP luar 
 - Data lokasi untuk peta dan kotak jarak: kantor aktif (seperti sekarang) + lokasi WFH aktif milik pegawai bila `wfh_allowed` = 1. Peta menggambar lingkaran lokasi WFH (warna emas `#B8860B`, garis putus-putus) selain lingkaran kantor.
 - Kotak jarak (hanya informasi, server tetap penentu): di dalam radius kantor "47 m dari <kantor>"; di dalam lokasi WFH "Di lokasi WFH: <nama>"; di luar keduanya "<jarak> m dari <kantor>, di luar radius" (latar merah v6.1).
 - Pesan 422 dari server tampil apa adanya di status kamera/lokasi dan tombol ulangi tersedia.
+
+## Masa berlaku lokasi WFH (2026-12-11, keputusan pemilik)
+- Kolom baru `wfh_locations`: `valid_from` (date, wajib), `valid_until` (date, null = tanpa batas). Migrasi baru: baris lama diisi `valid_from` = tanggal migrasi dijalankan (Asia/Jakarta), `valid_until` = null.
+- Lokasi berlaku pada tanggal D (tanggal presensi, Asia/Jakarta) bila `is_active` dan `valid_from <= D` dan (`valid_until` null atau `D <= valid_until`). Langkah 4 "Aturan lokasi v2" hanya memakai lokasi yang berlaku; data peta/kotak jarak Presensi Daring juga hanya lokasi yang berlaku hari ini.
+- Validasi admin: `valid_from` wajib date (Y-m-d); `valid_until` nullable date, `after_or_equal:valid_from`. Pesan: "Tanggal berakhir tidak boleh sebelum tanggal mulai." Tanggal mulai boleh di masa lalu atau depan.
+- Batas maksimal 5 lokasi tetap menghitung semua lokasi (termasuk yang sudah berakhir).

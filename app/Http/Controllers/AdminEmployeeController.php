@@ -30,6 +30,7 @@ class AdminEmployeeController extends Controller
 
         return view('admin.employees', [
             'search' => $search,
+            'today' => today('Asia/Jakarta'),
             'employees' => User::with(['unit', 'employeeType', 'wfhLocations' => fn ($locations) => $locations->orderBy('id')])
                 ->when($search !== '', fn ($query) => $query->where(fn ($query) => $query
                     ->whereLike('name', '%'.$search.'%')
@@ -186,9 +187,11 @@ class AdminEmployeeController extends Controller
                     'longitude' => ['required', 'numeric', 'between:-180,180'],
                     'radius_m' => ['required', 'integer', 'between:20,1000'],
                     'is_active' => ['required', 'boolean'],
-                ]);
+                    'valid_from' => ['bail', 'required', 'date_format:Y-m-d'],
+                    'valid_until' => ['bail', 'nullable', 'date_format:Y-m-d', 'after_or_equal:valid_from'],
+                ], ['valid_until.after_or_equal' => 'Tanggal berakhir tidak boleh sebelum tanggal mulai.']);
                 if ($record) {
-                    $record->update($data);
+                    $record->update($data + ['valid_until' => null]);
 
                     return;
                 }

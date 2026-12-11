@@ -20,7 +20,7 @@ class ReportTest extends TestCase
     public function test_wfh_names_and_wifi_outages_are_rendered_and_exported(): void
     {
         $employee = $this->employee('Pegawai WFH');
-        $location = $employee->wfhLocations()->create(['name' => 'Rumah', 'latitude' => -6.2, 'longitude' => 106.8]);
+        $location = $employee->wfhLocations()->create(['name' => 'Rumah', 'latitude' => -6.2, 'longitude' => 106.8, 'valid_from' => today()]);
         $attendance = $employee->attendances()->sole();
         $attendance->update(['in_wfh_location_id' => $location->id, 'out_at' => now()->setTime(17, 0),
             'out_mode' => 'WFO', 'out_wifi_outage' => true]);

@@ -28,8 +28,8 @@ class AdminRenderTest extends TestCase
         $office = Office::create(['name' => 'Kantor Utama'] + $coordinates);
         $office->ips()->create(['cidr' => '192.0.2.0/24', 'label' => 'Jaringan kantor']);
         $withoutIp = Office::create(['name' => 'Kantor Cabang'] + $coordinates);
-        $location = $employee->wfhLocations()->create(['name' => 'Rumah Jakarta', 'latitude' => -6.31, 'longitude' => 106.82]);
-        $deleted = $unassigned->wfhLocations()->create(['name' => 'Lokasi lama'] + $coordinates);
+        $location = $employee->wfhLocations()->create(['name' => 'Rumah Jakarta', 'latitude' => -6.31, 'longitude' => 106.82, 'valid_from' => today()]);
+        $deleted = $unassigned->wfhLocations()->create(['name' => 'Lokasi lama', 'valid_from' => today()] + $coordinates);
         $employee->attendances()->create([
             'date' => now()->toDateString(), 'in_at' => now()->setTime(8, 0), 'in_mode' => 'WFO',
             'in_office_id' => $office->id, 'in_ip_is_office' => true, 'in_distance_m' => 20,
@@ -82,6 +82,34 @@ class AdminRenderTest extends TestCase
         $this->actingAs($admin)->get('/beranda')->assertOk()->assertDontSee('href="'.route('presensi.show').'"', false);
     }
 
+    public function test_wfh_drawer_displays_validity_status_dates_and_current_count(): void
+    {
+        $this->travelTo(now()->setDate(2026, 12, 16)->setTime(8, 0));
+        $admin = User::factory()->create(['role' => 'admin', 'must_change_password' => false]);
+        $employee = User::factory()->create();
+        $base = ['latitude' => -6.2, 'longitude' => 106.8, 'radius_m' => 300, 'valid_from' => '2026-12-15'];
+        $locations = [
+            'Rumah nonaktif' => ['is_active' => false, 'valid_from' => '2026-12-20'],
+            'Rumah mendatang' => ['valid_from' => '2026-12-20'],
+            'Rumah terbatas' => ['valid_until' => '2026-12-31'],
+            'Rumah tetap' => [],
+            'Rumah berakhir' => ['valid_until' => '2026-12-15'],
+        ];
+        foreach ($locations as $name => $dates) {
+            $employee->wfhLocations()->create(['name' => $name] + $dates + $base);
+        }
+
+        $key = 'wfh-'.$employee->id;
+        $response = $this->actingAs($admin)->get('/admin/pegawai')->assertOk()
+            ->assertSeeText('Radius 300 m · 15 Des 2026 – 31 Des 2026')
+            ->assertSeeText('Radius 300 m · Mulai 15 Des 2026, tanpa batas');
+        $xpath = $this->xpath($response->getContent());
+        $this->assertSame('2', trim($xpath->evaluate("string(//button[@data-drawer-open='$key']/span)")));
+        $badges = $xpath->query("//dialog[@id='$key']//span[contains(@class, 'admin-badge')]");
+        $this->assertSame(['Nonaktif', 'Mulai 20 Des', 's.d. 31 Des', 'Aktif', 'Berakhir'],
+            array_map(fn ($badge) => trim($badge->textContent), iterator_to_array($badges)));
+    }
+
     public function test_wfh_drawer_renders_location_controls_and_restores_the_submitted_form(): void
     {
         $admin = User::factory()->create(['role' => 'admin', 'must_change_password' => false]);
@@ -91,9 +119,9 @@ class AdminRenderTest extends TestCase
         Office::create(['name' => 'Kantor pertama', 'latitude' => -6.21, 'longitude' => 106.85, 'is_active' => true, 'radius_m' => 100]);
         Office::create(['name' => 'Kantor kedua', 'latitude' => -6.4, 'longitude' => 107, 'is_active' => true, 'radius_m' => 100]);
         $first = $employee->wfhLocations()->create([
-            'name' => 'Rumah', 'latitude' => -6.3012345, 'longitude' => 106.8123456, 'radius_m' => 100,
+            'name' => 'Rumah', 'latitude' => -6.3012345, 'longitude' => 106.8123456, 'radius_m' => 100, 'valid_from' => today(),
         ]);
-        $second = $employee->wfhLocations()->create(['name' => 'Kos', 'latitude' => -6.32, 'longitude' => 106.82]);
+        $second = $employee->wfhLocations()->create(['name' => 'Kos', 'latitude' => -6.32, 'longitude' => 106.82, 'valid_from' => today()]);
         $key = 'wfh-'.$employee->id;
         $editKey = $key.'-'.$second->id;
         $emptyKey = 'wfh-'.$withoutLocation->id;
@@ -104,7 +132,7 @@ class AdminRenderTest extends TestCase
 
         $response = $this->actingAs($admin)->get($page)->assertOk()
             ->assertSee('class="drawer drawer-wide"', false)
-            ->assertSeeText('Radius 100 m · -6.30123, 106.81235')
+            ->assertSeeText('-6.30123, 106.81235')
             ->assertSeeText('Belum ada lokasi WFH. Tambahkan titik rumah pegawai di bawah.');
         $xpath = $this->xpath($response->getContent());
         foreach (['latitude', 'longitude'] as $field) {
@@ -113,6 +141,10 @@ class AdminRenderTest extends TestCase
         $this->assertSame(3, $xpath->query("$add//button[@type='button' and @data-wfh-name and @aria-pressed]")->length);
         $this->assertSame(4, $xpath->query("$add//button[@type='button' and @data-wfh-radius and @aria-pressed]")->length);
         $this->assertSame(1, $xpath->query("$add//button[@data-wfh-radius='100' and @aria-pressed='true']")->length);
+        $this->assertSame(today('Asia/Jakarta')->toDateString(), $xpath->evaluate("string($add//input[@name='valid_from' and @required]/@value)"));
+        $this->assertSame(1, $xpath->query("$add//input[@name='valid_until' and @type='date' and @value='']")->length);
+        $this->assertSame(4, $xpath->query("$add//button[@data-wfh-preset and @aria-pressed]")->length);
+        $this->assertSame(1, $xpath->query("$add//button[@data-wfh-preset='open' and @aria-pressed='true']")->length);
         $this->assertSame(1, $xpath->query("$add//input[@name='is_active' and @type='hidden' and @value='1']")->length);
         $this->assertSame(0, $xpath->query("$add//input[@role='switch']")->length);
         $this->assertSame(1, $xpath->query("$edit//input[@name='is_active' and @type='checkbox' and @role='switch']")->length);
@@ -122,9 +154,10 @@ class AdminRenderTest extends TestCase
         $this->assertSame('-6.21', $xpath->evaluate("string(//form[@data-wfh-form='$emptyKey']//*[@data-center-lat]/@data-center-lat)"));
 
         $url = "$page/{$employee->id}/lokasi-wfh";
-        $valid = ['name' => 'Rumah baru', 'latitude' => '-6.2712345', 'longitude' => '106.8912345', 'radius_m' => '237', 'is_active' => '1'];
+        $valid = ['name' => 'Rumah baru', 'latitude' => '-6.2712345', 'longitude' => '106.8912345', 'radius_m' => '237', 'is_active' => '1',
+            'valid_from' => '2026-12-20', 'valid_until' => '2026-12-19'];
         $this->post($url, array_replace($valid, ['latitude' => '91', 'longitude' => '181']))
-            ->assertRedirect($page)->assertSessionHasErrors(['latitude', 'longitude']);
+            ->assertRedirect($page)->assertSessionHasErrors(['latitude', 'longitude', 'valid_until']);
         $xpath = $this->xpath($this->withCookie(config('session.cookie'), session()->getId())->get($page)->getContent());
         $this->assertSame(1, $xpath->query("//dialog[@id='$key' and @data-drawer-autoopen]")->length);
         foreach (['latitude' => '91', 'longitude' => '181'] as $field => $value) {
@@ -135,13 +168,14 @@ class AdminRenderTest extends TestCase
         }
 
         $this->patch("$url/{$second->id}", array_replace($valid, ['name' => '', 'is_active' => '0']))
-            ->assertRedirect($page)->assertSessionHasErrors('name');
+            ->assertRedirect($page)->assertSessionHasErrors(['name', 'valid_until']);
         $response = $this->get($page)->assertSeeText('Titik: -6.27123, 106.89123');
         $xpath = $this->xpath($response->getContent());
         $this->assertSame(1, $xpath->query("//dialog[@id='$key' and @data-drawer-autoopen]")->length);
-        foreach (['latitude', 'longitude', 'radius_m'] as $field) {
+        foreach (['latitude', 'longitude', 'radius_m', 'valid_from', 'valid_until'] as $field) {
             $this->assertSame($valid[$field], $xpath->evaluate("string({$edit}[not(@hidden)]//input[@name='$field']/@value)"));
         }
+        $this->assertSame(1, $xpath->query("$edit//input[@name='valid_until' and @aria-describedby='$editKey-valid_until-error']")->length);
         $this->assertSame(0, $xpath->query("$edit//input[@role='switch' and @checked]")->length);
         $this->assertSame('100', $xpath->evaluate("string({$add}[@hidden]//input[@name='radius_m']/@value)"));
         $this->assertSame('Batal', trim($xpath->evaluate("string($visibleFooter/button[@data-wfh-edit='$key'])")));
