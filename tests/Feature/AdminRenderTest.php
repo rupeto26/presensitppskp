@@ -82,6 +82,72 @@ class AdminRenderTest extends TestCase
         $this->actingAs($admin)->get('/beranda')->assertOk()->assertDontSee('href="'.route('presensi.show').'"', false);
     }
 
+    public function test_wfh_drawer_renders_location_controls_and_restores_the_submitted_form(): void
+    {
+        $admin = User::factory()->create(['role' => 'admin', 'must_change_password' => false]);
+        $employee = User::factory()->create();
+        $withoutLocation = User::factory()->create();
+        Office::create(['name' => 'Kantor nonaktif', 'latitude' => -7, 'longitude' => 110, 'is_active' => false, 'radius_m' => 100]);
+        Office::create(['name' => 'Kantor pertama', 'latitude' => -6.21, 'longitude' => 106.85, 'is_active' => true, 'radius_m' => 100]);
+        Office::create(['name' => 'Kantor kedua', 'latitude' => -6.4, 'longitude' => 107, 'is_active' => true, 'radius_m' => 100]);
+        $first = $employee->wfhLocations()->create([
+            'name' => 'Rumah', 'latitude' => -6.3012345, 'longitude' => 106.8123456, 'radius_m' => 100,
+        ]);
+        $second = $employee->wfhLocations()->create(['name' => 'Kos', 'latitude' => -6.32, 'longitude' => 106.82]);
+        $key = 'wfh-'.$employee->id;
+        $editKey = $key.'-'.$second->id;
+        $emptyKey = 'wfh-'.$withoutLocation->id;
+        $add = "//form[@data-wfh-form='$key']";
+        $edit = "//form[@data-wfh-form='$editKey']";
+        $visibleFooter = "//dialog[@id='$key']//footer[not(@hidden)]";
+        $page = '/admin/pegawai';
+
+        $response = $this->actingAs($admin)->get($page)->assertOk()
+            ->assertSee('class="drawer drawer-wide"', false)
+            ->assertSeeText('Radius 100 m · -6.30123, 106.81235')
+            ->assertSeeText('Belum ada lokasi WFH. Tambahkan titik rumah pegawai di bawah.');
+        $xpath = $this->xpath($response->getContent());
+        foreach (['latitude', 'longitude'] as $field) {
+            $this->assertSame(1, $xpath->query("$add//input[@name='$field' and @type='hidden' and @value='']")->length);
+        }
+        $this->assertSame(3, $xpath->query("$add//button[@type='button' and @data-wfh-name and @aria-pressed]")->length);
+        $this->assertSame(4, $xpath->query("$add//button[@type='button' and @data-wfh-radius and @aria-pressed]")->length);
+        $this->assertSame(1, $xpath->query("$add//button[@data-wfh-radius='100' and @aria-pressed='true']")->length);
+        $this->assertSame(1, $xpath->query("$add//input[@name='is_active' and @type='hidden' and @value='1']")->length);
+        $this->assertSame(0, $xpath->query("$add//input[@role='switch']")->length);
+        $this->assertSame(1, $xpath->query("$edit//input[@name='is_active' and @type='checkbox' and @role='switch']")->length);
+        $this->assertSame('Simpan lokasi', trim($xpath->evaluate("string($visibleFooter/button[@form='$key-form'])")));
+        $this->assertSame((string) $first->latitude, $xpath->evaluate("string($add//*[@data-center-lat]/@data-center-lat)"));
+        $this->assertSame('-6.32', $xpath->evaluate("string($edit//*[@data-center-lat]/@data-center-lat)"));
+        $this->assertSame('-6.21', $xpath->evaluate("string(//form[@data-wfh-form='$emptyKey']//*[@data-center-lat]/@data-center-lat)"));
+
+        $url = "$page/{$employee->id}/lokasi-wfh";
+        $valid = ['name' => 'Rumah baru', 'latitude' => '-6.2712345', 'longitude' => '106.8912345', 'radius_m' => '237', 'is_active' => '1'];
+        $this->post($url, array_replace($valid, ['latitude' => '91', 'longitude' => '181']))
+            ->assertRedirect($page)->assertSessionHasErrors(['latitude', 'longitude']);
+        $xpath = $this->xpath($this->withCookie(config('session.cookie'), session()->getId())->get($page)->getContent());
+        $this->assertSame(1, $xpath->query("//dialog[@id='$key' and @data-drawer-autoopen]")->length);
+        foreach (['latitude' => '91', 'longitude' => '181'] as $field => $value) {
+            $this->assertSame(1, $xpath->query("{$add}[not(@hidden)]//input[@name='$field' and @value='$value']")->length);
+            $error = $xpath->query("$add//*[@data-wfh-map]/following-sibling::p[@id='$key-$field-error']");
+            $this->assertSame(1, $error->length, "Pesan kesalahan $field di bawah peta");
+            $this->assertNotSame('', trim($error->item(0)->textContent));
+        }
+
+        $this->patch("$url/{$second->id}", array_replace($valid, ['name' => '', 'is_active' => '0']))
+            ->assertRedirect($page)->assertSessionHasErrors('name');
+        $response = $this->get($page)->assertSeeText('Titik: -6.27123, 106.89123');
+        $xpath = $this->xpath($response->getContent());
+        $this->assertSame(1, $xpath->query("//dialog[@id='$key' and @data-drawer-autoopen]")->length);
+        foreach (['latitude', 'longitude', 'radius_m'] as $field) {
+            $this->assertSame($valid[$field], $xpath->evaluate("string({$edit}[not(@hidden)]//input[@name='$field']/@value)"));
+        }
+        $this->assertSame(0, $xpath->query("$edit//input[@role='switch' and @checked]")->length);
+        $this->assertSame('100', $xpath->evaluate("string({$add}[@hidden]//input[@name='radius_m']/@value)"));
+        $this->assertSame('Batal', trim($xpath->evaluate("string($visibleFooter/button[@data-wfh-edit='$key'])")));
+        $this->assertSame('Simpan perubahan', trim($xpath->evaluate("string($visibleFooter/button[@form='$editKey-form'])")));
+    }
+
     public function test_employee_search_matches_name_username_or_nik_and_keeps_query_on_page_two(): void
     {
         $admin = User::factory()->create(['role' => 'admin', 'name' => 'Administrator', 'must_change_password' => false]);
@@ -103,9 +169,7 @@ class AdminRenderTest extends TestCase
 
     private function assertControlTargets(string $html, string $page): void
     {
-        $dom = new DOMDocument;
-        $dom->loadHTML($html, LIBXML_NOERROR | LIBXML_NOWARNING | LIBXML_NONET);
-        $xpath = new DOMXPath($dom);
+        $xpath = $this->xpath($html);
         $ids = [];
         foreach ($xpath->query('//*[@id]') as $element) {
             $id = $element->getAttribute('id');
@@ -160,5 +224,13 @@ class AdminRenderTest extends TestCase
                 $this->assertSame(1, $xpath->query($selector, $form)->length, "$page: $selector");
             }
         }
+    }
+
+    private function xpath(string $html): DOMXPath
+    {
+        $dom = new DOMDocument;
+        $dom->loadHTML($html, LIBXML_NOERROR | LIBXML_NOWARNING | LIBXML_NONET);
+
+        return new DOMXPath($dom);
     }
 }

@@ -33,17 +33,42 @@ export function initAdminUi() {
         button.addEventListener('click', () => {
             const drawer = button.closest('dialog');
             const forms = drawer.querySelectorAll('[data-wfh-form]');
+            const selected = [...forms].find(form => form.dataset.wfhForm === button.dataset.wfhEdit);
             for (const form of forms) {
-                form.hidden = form.dataset.wfhForm !== button.dataset.wfhEdit;
-                if (!form.hidden) {
-                    form.dispatchEvent(new Event('wfh-form-shown'));
-                    form.elements.name.focus();
-                }
+                form.hidden = form !== selected;
             }
-            if (![...forms].some(form => !form.hidden)) {
+            for (const footer of drawer.querySelectorAll('[data-wfh-footer]')) {
+                footer.hidden = footer.dataset.wfhFooter !== selected?.dataset.wfhForm;
+            }
+            const limit = drawer.querySelector('[data-wfh-limit]');
+            if (limit) limit.hidden = Boolean(selected);
+            if (selected) {
+                selected.dispatchEvent(new Event('wfh-form-shown'));
+                selected.elements.name.focus();
+            } else {
                 drawer.querySelector('[data-wfh-edit]')?.focus();
             }
         });
+    }
+
+    for (const form of document.querySelectorAll('[data-wfh-form]')) {
+        for (const [field, attribute] of [[form.elements.name, 'data-wfh-name'], [form.elements.radius_m, 'data-wfh-radius']]) {
+            const chips = form.querySelectorAll(`[${attribute}]`);
+            const update = () => {
+                for (const chip of chips) {
+                    const preset = chip.getAttribute(attribute);
+                    const pressed = attribute === 'data-wfh-radius' ? Number(field.value) === Number(preset) : field.value === preset;
+                    chip.setAttribute('aria-pressed', String(pressed));
+                }
+            };
+            field.addEventListener('input', update);
+            for (const chip of chips) {
+                chip.addEventListener('click', () => {
+                    field.value = chip.getAttribute(attribute);
+                    field.dispatchEvent(new Event('input', { bubbles: true }));
+                });
+            }
+        }
     }
 
     const positionPopover = popover => {

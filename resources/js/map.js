@@ -3,6 +3,7 @@ import 'leaflet/dist/leaflet.css';
 import markerIcon from 'leaflet/dist/images/marker-icon.png';
 import markerIcon2x from 'leaflet/dist/images/marker-icon-2x.png';
 import { reducedMotion } from './ui';
+import { parseCoordinates } from './coordinates.js';
 
 export function createMap(node, center, zoom, status) {
     status.textContent = 'Memuat peta…';
@@ -103,6 +104,10 @@ export function attendanceMap(node, sample, office, status, wfhLocations, wfhLoc
 
 export function officeMaps() {
     for (const node of document.querySelectorAll('[data-office-map]')) {
+        if (node.hasAttribute('data-wfh-map')) {
+            wfhMap(node);
+            continue;
+        }
         const form = node.closest('form');
         const drawer = node.closest('dialog');
         const status = form.querySelector('[data-map-status]');
@@ -139,7 +144,98 @@ export function officeMaps() {
             for (const field of [lat, lng, radius]) field.addEventListener('change', () => refresh(true));
         };
         drawer.addEventListener('toggle', open);
-        form.addEventListener('wfh-form-shown', open);
         open();
     }
+}
+
+function wfhMap(node) {
+    const form = node.closest('form');
+    const drawer = form.closest('dialog');
+    const { latitude, longitude, radius_m: radius } = form.elements;
+    const coordinates = form.querySelector('[data-wfh-coordinates]');
+    const help = form.querySelector('[data-wfh-coordinate-help]');
+    const pointLabel = form.querySelector('[data-office-coordinates]');
+    const status = form.querySelector('[data-map-status]');
+    let map;
+    let marker;
+    let area;
+
+    const pointFromFields = () => parseCoordinates(`${latitude.value}, ${longitude.value}`);
+    const updateRadius = () => {
+        if (!map || !marker) return;
+        if (!radius.value || !radius.validity.valid) {
+            area?.remove();
+            return;
+        }
+        const point = marker.getLatLng();
+        if (area) {
+            area.setLatLng(point).setRadius(Number(radius.value)).addTo(map);
+        } else {
+            area = circle(map, point, Number(radius.value), { interactive: false });
+        }
+    };
+    const updatePointLabel = ({ lat, lng }) => {
+        pointLabel.textContent = `Titik: ${lat.toFixed(5)}, ${lng.toFixed(5)}`;
+        updateRadius();
+    };
+    const showPoint = point => {
+        if (marker) {
+            marker.setLatLng(point);
+        } else {
+            marker = L.marker(point, {
+                alt: 'Titik WFH',
+                draggable: true,
+                icon: L.icon({ iconUrl: markerIcon, iconRetinaUrl: markerIcon2x, iconSize: [25, 41], iconAnchor: [12, 41] }),
+            }).addTo(map);
+            marker.on('drag', () => useMapPoint(marker.getLatLng(), false));
+        }
+        updatePointLabel(pointFromFields());
+    };
+    const savePoint = ({ lat, lng }) => {
+        latitude.value = lat.toFixed(7);
+        longitude.value = lng.toFixed(7);
+    };
+    const useMapPoint = (point, moveMarker = true) => {
+        coordinates.value = '';
+        coordinates.removeAttribute('aria-invalid');
+        help.textContent = '';
+        help.classList.remove('error');
+        savePoint(point.wrap());
+        if (moveMarker) showPoint(point);
+        else updatePointLabel(pointFromFields());
+    };
+
+    coordinates.addEventListener('input', () => {
+        const text = coordinates.value.trim();
+        const point = parseCoordinates(text);
+        const invalid = Boolean(text && !point);
+        coordinates.setAttribute('aria-invalid', String(invalid));
+        help.classList.toggle('error', invalid);
+        help.textContent = invalid ? 'Format tidak dikenali. Contoh: -6.2088, 106.8456' : '';
+        if (!point) return;
+
+        savePoint(point);
+        if (map) {
+            showPoint(point);
+            map.setView(point, 17, { animate: false });
+        }
+        help.textContent = 'Titik diambil dari teks yang ditempel.';
+    });
+    radius.addEventListener('input', updateRadius);
+
+    const open = () => {
+        if (!drawer.open || form.hidden) return;
+        if (!map) {
+            const point = pointFromFields();
+            const center = parseCoordinates(`${node.dataset.centerLat}, ${node.dataset.centerLng}`);
+            const zoom = point && coordinates.value ? 17 : 15;
+            map = createMap(node, point ?? center ?? [-6.2088, 106.8456], zoom, status);
+            if (point) showPoint(point);
+            map.on('click', event => useMapPoint(event.latlng));
+        }
+        map.invalidateSize({ pan: false, animate: false });
+    };
+    drawer.addEventListener('toggle', open);
+    form.addEventListener('wfh-form-shown', open);
+    open();
 }

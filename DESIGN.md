@@ -234,3 +234,17 @@ Mengikuti pola v7 (bilah alat, lencana, tombol ikon, laci, sorot baris). Tidak a
 - **Pengaturan:** label dan keterangan `wfh_allowed` baru (lihat SPEC).
 - **Rekap:** "WFH · <nama lokasi>" dan catatan gangguan Wi-Fi memakai gaya teks catatan yang ada.
 - Ikon baru di `partials/icon`: `home`, `wifi-off` (garis 1.75 px seragam).
+
+## Laci Lokasi WFH v7.2 (2026-12-11, menggantikan bagian "Pegawai" laci WFH di v7.1)
+Masalah v7.1: lima isian bertumpuk penuh lebar, peta kecil di bawah dan menampilkan seluruh Indonesia, lintang/bujur diketik manual, pilihan "Aktif" muncul saat menambah.
+- **Lebar:** laci ini memakai kelas `drawer-wide` = `min(760px, 100%)`. Laci lain tetap 480 px.
+- **Urutan isi:** (1) daftar lokasi tersimpan, (2) form tambah/ubah. Footer laci lengket berisi tombol form yang sedang tampil.
+- **Daftar:** tiap lokasi satu kartu (latar `--surface`, garis `--card-line`, radius 10 px): ikon rumah, nama tebal, baris kecil "Radius 100 m · -6.2xxxxx, 106.8xxxxx" (koordinat 5 desimal), lencana Aktif/Nonaktif, tombol ikon ubah dan hapus. Kosong: ikon rumah abu 32 px + "Belum ada lokasi WFH. Tambahkan titik rumah pegawai di bawah."
+- **Form:**
+  - Baris 1 (grid 2 kolom, 1 kolom di < 560 px): "Nama lokasi" (placeholder "Rumah") dengan chip cepat di bawahnya: Rumah, Kos, Rumah orang tua (klik mengisi nama); "Radius" chip 50 / 100 / 200 / 300 m (terpilih = latar charcoal teks putih) + isian angka kecil 20-1000.
+  - Baris 2: isian "Tempel koordinat atau tautan Google Maps" (placeholder "-6.2088, 106.8456"). Menerima "lat, lng", "lat lng", dan tautan yang memuat `@lat,lng`, `q=lat,lng`, `ll=lat,lng`, atau `!3dlat!4dlng`. Valid: peta pindah ke titik itu (zoom 17) dan teks bantuan "Titik diambil dari teks yang ditempel."; tidak valid: pesan merah "Format tidak dikenali. Contoh: -6.2088, 106.8456". Tanpa layanan geocoding luar.
+  - Peta: tinggi 340 px (260 px di < 560 px), radius 12 px. Pusat awal: titik lokasi yang diubah; kalau tambah baru: lokasi pertama pegawai itu, kalau tidak ada: kantor aktif pertama, zoom 15 (bukan seluruh Indonesia). Klik peta memindah penanda; penanda bisa diseret; lingkaran radius ikut berubah langsung saat chip/isian radius berubah. Kursor crosshair di atas peta.
+  - Di bawah peta: "Titik: -6.20880, 106.84560" (tabular, 13 px) atau, bila kosong, "Belum ada titik. Klik peta atau tempel koordinat." Lintang dan bujur jadi `input type=hidden` (nama field tetap `latitude`, `longitude`); error validasi lintang/bujur tampil di bawah peta.
+  - "Aktif" hanya muncul saat mengubah, sebagai sakelar (checkbox bergaya switch) "Lokasi aktif"; tambah baru selalu aktif (`is_active=1` hidden).
+- **Footer:** tambah: "Simpan lokasi" (merah). Ubah: "Batal" (sekunder) + "Simpan perubahan". Maksimal 5: form tambah diganti teks "Maksimal 5 lokasi. Hapus salah satu untuk menambah."
+- Fungsi parse koordinat ditaruh di modul JS murni (`resources/js/coordinates.js`) dan diuji node.

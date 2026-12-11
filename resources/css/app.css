@@ -78,6 +78,7 @@ button:disabled { cursor: not-allowed; color: var(--text); background: var(--bar
 .danger, .error { color: var(--danger); }
 .danger { border-color: currentColor; }
 input, select, textarea { width: 100%; min-width: 0; max-width: 100%; padding: .4rem .6rem; }
+::placeholder { color: #8c817c; font-style: normal; opacity: 1; }
 input[type="file"] { padding: .25rem; }
 input::file-selector-button { min-height: 36px; font: inherit; }
 input[type="checkbox"] { width: 20px; min-height: 20px; margin-inline: 3px; accent-color: var(--primary); }
@@ -315,7 +316,6 @@ main { flex: 1; min-width: 0; display: grid; grid-template-columns: minmax(0, 1f
     border-bottom: 2px solid var(--focus);
     padding-bottom: calc(.4rem - 1px);
 }
-.auth-page input::placeholder { color: var(--text); }
 @media (width < 640px) {
     .auth-page { --badge-size: 88px; }
     .auth-page .auth-map { width: 160vw; }
@@ -708,8 +708,7 @@ button.admin-icon { position: relative; inline-size: 36px; block-size: 36px; min
 .admin-location-count { position: absolute; inset: -5px -5px auto auto; min-width: 16px; border-radius: 8px; background: var(--green); color: white; font-size: 11px; line-height: 16px; text-align: center; }
 .admin-location-list { list-style: none; margin: 0; padding: 0; overflow-wrap: anywhere; }
 .admin-location-list li { padding-block: 8px; border-bottom: 1px solid var(--card-line); }
-.admin-location-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-.admin-location-row .admin-cidr, .admin-outage-history { font-size: 13px; }
+.admin-outage-history { font-size: 13px; }
 .admin-icon svg, .admin-popover svg { flex: none; width: 18px; height: 18px; }
 .admin-icon.admin-delete, .admin-popover .admin-delete { color: var(--danger); }
 .admin-icon:disabled[data-loading-text] { font-size: 0; }
@@ -766,6 +765,52 @@ body:has(.drawer[open]) { overflow: hidden; }
 .admin-field-error { padding: 6px 8px; background: var(--danger-bg); border-radius: 6px; overflow-wrap: anywhere; }
 .admin-field-error svg { width: 1em; height: 1em; vertical-align: -.15em; }
 .drawer-body [role="status"]:empty { display: none; }
+
+.drawer-wide { width: min(760px, 100%); }
+.drawer-wide .drawer-body { background: var(--bg); }
+.drawer-wide .drawer-footer button { min-height: 44px; border-radius: 8px; }
+.drawer-wide button.admin-icon { min-width: 44px; min-height: 44px; }
+.wfh-empty, .wfh-location-row { border: 1px solid var(--card-line); border-radius: 10px; background: var(--surface); }
+.wfh-empty { display: grid; justify-items: center; gap: 8px; padding: 20px; text-align: center; }
+.wfh-empty svg { width: 32px; height: 32px; color: var(--edge); }
+.wfh-location-list { display: grid; gap: 8px; list-style: none; margin: 0; padding: 0; }
+.wfh-location-row { display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto; align-items: center; gap: 10px; padding: 10px 12px; }
+.wfh-location-icon { display: grid; place-items: center; width: 40px; height: 40px; border-radius: 8px; color: var(--nav); background: var(--bar); }
+.wfh-location-icon svg { width: 20px; height: 20px; }
+.wfh-location-copy { overflow-wrap: anywhere; }
+.wfh-location-copy strong { color: var(--ink); }
+.wfh-location-copy p, .wfh-map-note { font-size: 13px; font-variant-numeric: tabular-nums; }
+.wfh-form { padding-block-start: 4px; }
+.wfh-form h3 { font-size: 16px; color: var(--ink); overflow-wrap: anywhere; }
+.wfh-form-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; gap: 12px 20px; }
+.wfh-form .drawer-field { gap: 6px; }
+.wfh-chips { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
+.wfh-chips button { min-height: 44px; padding: 4px 9px; border-radius: 999px; font-size: 13px; font-variant-numeric: tabular-nums; }
+.wfh-chips button[aria-pressed="true"] { color: var(--surface); border-color: var(--nav); background: var(--nav); }
+.wfh-radius { width: 4.75rem; font-variant-numeric: tabular-nums; }
+.wfh-map-field { display: grid; gap: 6px; }
+.wfh-map { height: 340px; border-radius: 12px; overflow: hidden; }
+.wfh-map, .wfh-map.leaflet-grab { cursor: crosshair; }
+.wfh-switch { display: flex; align-items: center; gap: 8px; min-height: 44px; width: fit-content; cursor: pointer; }
+.wfh-switch input {
+    appearance: none; display: grid; align-items: center; width: 42px; height: 24px; margin: 0;
+    padding: 3px; border-radius: 999px; border-color: var(--edge); background: var(--surface);
+}
+.wfh-switch input::before { content: ''; width: 16px; height: 16px; border-radius: 50%; background: var(--edge); }
+.wfh-switch input:checked { justify-items: end; border-color: var(--nav); background: var(--nav); }
+.wfh-switch input:checked::before { background: var(--surface); }
+@media (forced-colors: active) {
+    .wfh-switch input { appearance: auto; width: 24px; }
+    .wfh-switch input::before { content: none; }
+}
+@media (width < 560px) {
+    .wfh-form-grid { grid-template-columns: minmax(0, 1fr); }
+    .wfh-map { height: 260px; }
+    .wfh-location-row { grid-template-columns: auto minmax(0, 1fr) auto; gap: 6px 10px; }
+    .wfh-location-row .admin-badge { grid-column: 2; justify-self: start; }
+    .wfh-location-row .admin-actions { grid-column: 3; grid-row: 1 / 3; }
+    .wfh-location-icon { grid-row: 1 / 3; }
+}
 
 .admin-settings { padding: 0; }
 .settings-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 220px); align-items: start; gap: 8px 24px; padding: 20px; }

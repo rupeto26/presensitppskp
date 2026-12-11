@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Models\EmployeeType;
+use App\Models\Office;
 use App\Models\Unit;
 use App\Models\User;
 use App\Services\FaceMatcher;
@@ -37,6 +38,7 @@ class AdminEmployeeController extends Controller
                 ->orderBy('name')->paginate(25)->withQueryString(),
             'units' => Unit::query()->orderBy('name')->get(),
             'types' => EmployeeType::query()->orderBy('name')->get(),
+            'firstActiveOffice' => Office::where('is_active', true)->orderBy('id')->first(['latitude', 'longitude']),
         ]);
     }
 

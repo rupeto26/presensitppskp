@@ -260,7 +260,9 @@ if (document.querySelector('[data-office-map]')) {
     import('./map').then(module => module.officeMaps()).catch(error => {
         console.error(error);
         for (const status of document.querySelectorAll('[data-map-status]')) {
-            status.textContent = 'Peta gagal dimuat. Masukkan koordinat secara manual.';
+            status.textContent = status.closest('[data-wfh-form]')
+                ? 'Peta gagal dimuat. Muat ulang halaman untuk mencoba lagi.'
+                : 'Peta gagal dimuat. Masukkan koordinat secara manual.';
         }
     });
 }

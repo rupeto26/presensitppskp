@@ -39,6 +39,8 @@ class AdminAccountTest extends TestCase
             $this->post($url, $valid)->assertRedirect('/admin/pegawai')->assertSessionHasNoErrors();
         }
         $this->postJson($url, $valid)->assertUnprocessable()->assertJsonPath('message', 'Maksimal 5 lokasi WFH per pegawai.');
+        $this->get('/admin/pegawai')->assertSeeText('Maksimal 5 lokasi. Hapus salah satu untuk menambah.')
+            ->assertDontSee('data-wfh-form="wfh-'.$employee->id.'"', false);
         $location = $employee->wfhLocations()->firstOrFail();
         $this->patch("$url/{$location->id}", array_replace($valid, ['name' => '']))->assertRedirect('/admin/pegawai')
             ->assertSessionHasInput('_form', "wfh-{$employee->id}-{$location->id}");

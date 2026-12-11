@@ -35,7 +35,12 @@ test('membuka form ubah WFH di laci yang sama dan memberi tahu peta saat form te
     });
     const add = form('wfh-1');
     const edit = form('wfh-1-7');
-    const drawer = { querySelectorAll: () => [add, edit] };
+    const addFooter = { dataset: { wfhFooter: 'wfh-1' }, hidden: false };
+    const editFooter = { dataset: { wfhFooter: 'wfh-1-7' }, hidden: true };
+    const drawer = {
+        querySelectorAll: selector => selector === '[data-wfh-form]' ? [add, edit] : [addFooter, editFooter],
+        querySelector: () => null,
+    };
     const button = key => ({
         dataset: { wfhEdit: key },
         closest: () => drawer,
@@ -53,11 +58,57 @@ test('membuka form ubah WFH di laci yang sama dan memberi tahu peta saat form te
     editButton.click();
     assert.equal(add.hidden, true);
     assert.equal(edit.hidden, false);
+    assert.equal(addFooter.hidden, true);
+    assert.equal(editFooter.hidden, false);
     cancelButton.click();
     assert.equal(add.hidden, false);
     assert.equal(edit.hidden, true);
+    assert.equal(addFooter.hidden, false);
+    assert.equal(editFooter.hidden, true);
     assert.deepEqual(events, [
         ['wfh-1-7', 'wfh-form-shown', false], ['wfh-1-7', 'focus'],
         ['wfh-1', 'wfh-form-shown', false], ['wfh-1', 'focus'],
     ]);
+});
+
+test('chip nama dan radius mengisi field serta mengikuti perubahan manual', async () => {
+    const field = value => Object.assign(new EventTarget(), { value });
+    const chip = (preset, pressed) => Object.assign(new EventTarget(), {
+        getAttribute: () => preset,
+        setAttribute(attribute, value) {
+            assert.equal(attribute, 'aria-pressed');
+            this.pressed = value;
+        },
+        pressed,
+    });
+    const name = field('');
+    const radius = field('100');
+    const home = chip('Rumah', 'false');
+    const standard = chip('100', 'true');
+    const large = chip('300', 'false');
+    const form = {
+        elements: { name, radius_m: radius },
+        querySelectorAll: selector => selector === '[data-wfh-name]' ? [home] : [standard, large],
+    };
+    globalThis.document = {
+        querySelectorAll: selector => selector === '[data-wfh-form]' ? [form] : [],
+        querySelector: () => null,
+    };
+    const { initAdminUi } = await import('../../resources/js/admin-ui.js');
+    initAdminUi();
+
+    home.dispatchEvent(new Event('click'));
+    assert.equal(name.value, 'Rumah');
+    assert.equal(home.pressed, 'true');
+    name.value = 'Rumah Kakak';
+    name.dispatchEvent(new Event('input'));
+    assert.equal(home.pressed, 'false');
+
+    large.dispatchEvent(new Event('click'));
+    assert.equal(radius.value, '300');
+    assert.equal(large.pressed, 'true');
+    assert.equal(standard.pressed, 'false');
+    radius.value = '237';
+    radius.dispatchEvent(new Event('input'));
+    assert.equal(large.pressed, 'false');
 });
