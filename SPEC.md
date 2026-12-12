@@ -138,3 +138,31 @@ Menggantikan aturan lama "di luar radius = WFH bila `wfh_allowed`" dan "IP luar 
 - Lokasi berlaku pada tanggal D (tanggal presensi, Asia/Jakarta) bila `is_active` dan `valid_from <= D` dan (`valid_until` null atau `D <= valid_until`). Langkah 4 "Aturan lokasi v2" hanya memakai lokasi yang berlaku; data peta/kotak jarak Presensi Daring juga hanya lokasi yang berlaku hari ini.
 - Validasi admin: `valid_from` wajib date (Y-m-d); `valid_until` nullable date, `after_or_equal:valid_from`. Pesan: "Tanggal berakhir tidak boleh sebelum tanggal mulai." Tanggal mulai boleh di masa lalu atau depan.
 - Batas maksimal 5 lokasi tetap menghitung semua lokasi (termasuk yang sudah berakhir).
+
+## Tampilan Rekap v8 (2026-12-12)
+- Hanya tampilan halaman `/rekap` yang berubah (lihat DESIGN "Tabel Rekap Presensi v8"): jam tampil HH.MM, jam kerja "8 j 12 m", identitas pegawai tampil sekali. Detik tetap ada di `title`/`datetime`. Isi, kolom, dan format unduhan Excel tidak berubah. Filter, otorisasi, NIK samar, dan paginasi data tidak berubah.
+
+## Halaman Profil v9 (2026-12-12, disetujui pemilik)
+Hanya tampilan data milik akun yang sedang masuk. Tidak ada data yang bisa diubah di sini (perubahan tetap lewat admin demi akuntabilitas). NIK pegawai tetap disamarkan (`maskedNik()`), admin melihat NIK penuh miliknya.
+- **Status wajah** (hanya peran pegawai): "Wajah terdaftar" bila `reference_photo_path` DAN `face_descriptor` terisi (syarat yang sama dengan halaman presensi), selain itu "Wajah belum terdaftar".
+- **Lokasi presensi** (hanya peran pegawai):
+  - Kantor aktif, urut nama: nama dan syarat "Dalam radius <n> m dengan Wi-Fi kantor". Bila gangguan Wi-Fi aktif: "Dalam radius <n> m, Wi-Fi kantor sedang gangguan" (alasan dan nama admin tidak ditampilkan).
+  - Lokasi WFH milik sendiri memakai `validityStatus()` tanggal Asia/Jakarta: `open` dan `limited` tampil "Berlaku sekarang" + rentang; `upcoming` tampil "Mulai <tanggal>"; `expired` dan `inactive` tidak ditampilkan. Tanpa batas: "Sejak <tanggal>, tanpa batas akhir".
+  - `wfh_allowed` = 0: semua lokasi WFH diganti satu baris "Presensi WFH sedang tidak diizinkan".
+  - Tidak ada lokasi WFH berlaku atau mendatang: "Belum ada lokasi WFH. Presensi hanya di kantor."
+  - Koordinat, alamat IP, dan data pegawai lain tidak boleh ada di HTML.
+
+## Alur Presensi Daring v9: lokasi dulu, lalu wajah (2026-12-12, disetujui pemilik)
+Aturan server (`AttendanceService::record`, pencocokan wajah, skor risiko, pesan 422) TIDAK berubah dan tetap penentu akhir. Pemeriksaan di browser hanya mencegah langkah yang pasti ditolak.
+1. Model wajah dimuat dan lokasi diambil bersamaan. Kamera baru dinyalakan setelah sampel lokasi pertama dinilai dan tidak "pasti ditolak".
+2. Penilaian (fungsi murni, diuji node), memakai sampel terbaik, `d` = jarak, `a` = akurasi:
+   - **Di luar:** untuk SEMUA kantor aktif dan SEMUA lokasi WFH berlaku, `d - a > radius`. Kamera tidak dinyalakan. Pesan: "Anda <jarak> dari <kantor terdekat>. Presensi hanya bisa di kantor atau lokasi WFH Anda." Tanpa lokasi WFH berlaku: "... Presensi hanya bisa di kantor." Tanpa kantor aktif: "Anda di luar lokasi presensi yang terdaftar."
+   - **Salah jaringan:** pasti di dalam kantor terdekat (`d + a <= radius`), IP bukan milik kantor itu, kantor itu tidak sedang gangguan Wi-Fi, dan tidak mungkin berada di lokasi WFH mana pun. Pesan: "Sambungkan ke Wi-Fi kantor untuk presensi WFO."
+   - **Lanjut:** selain itu (termasuk tepi radius yang meragukan). Server yang memutuskan.
+3. Penilaian diulang setiap sampel baru. Bila sampel yang lebih akurat mengubah hasil dari "di luar" menjadi "lanjut" selama pengambilan sampel, kamera menyala sendiri. Bila berubah menjadi pasti ditolak saat wajah sedang diverifikasi, verifikasi dihentikan dan kamera dimatikan.
+4. Tombol: "Periksa lokasi lagi" (mengambil sampel baru) untuk Di luar; "Periksa lagi" (memuat ulang halaman, supaya IP dibaca ulang) untuk Salah jaringan. Kamera selalu mati saat berhenti.
+5. Data halaman menambah dua boolean per kantor: `ip_is_office` (IP permintaan cocok CIDR kantor itu, fungsi pencocokan yang sama dengan server) dan `wifi_outage`. Daftar CIDR, alamat IP, alasan, dan nama admin tidak boleh ada di HTML.
+
+### Tambahan Tampilan Rekap v8 (2026-12-12): presensi masuk yang hilang
+- Ada keluar tanpa masuk: sel Masuk menulis "Tidak presensi", dan Status memuat lencana "Tidak presensi masuk" (keluarga yang sama dengan "Tidak presensi keluar"), berlaku juga untuk hari ini. Hari seperti ini tidak pernah "Tepat waktu".
+- NIK atau unit kerja yang kosong tidak ditampilkan sama sekali (tanpa "-"), di tabel dan kartu. Excel tidak berubah.

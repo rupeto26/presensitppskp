@@ -176,6 +176,19 @@ class AttendanceService
             ->when($lock, fn ($query) => $query->sharedLock())->get();
     }
 
+    public function officesForPage(string $ip): array
+    {
+        return $this->activeOffices()->load('ips')->map(fn (Office $office) => [
+            'id' => $office->id,
+            'name' => $office->name,
+            'latitude' => $office->latitude,
+            'longitude' => $office->longitude,
+            'radius_m' => $office->radius_m,
+            'ip_is_office' => $this->ips->matches($ip, $office->ips->pluck('cidr')),
+            'wifi_outage' => $office->wifiOutageActive(),
+        ])->all();
+    }
+
     public function activeWfhLocations(User $user, CarbonInterface $date, bool $lock = false)
     {
         return $user->wfhLocations()->validOn($date)->orderBy('id')

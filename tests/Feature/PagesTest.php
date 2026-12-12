@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Models\Office;
 use App\Models\User;
 use DOMDocument;
 use DOMXPath;
@@ -17,26 +18,41 @@ class PagesTest extends TestCase
     public function test_location_v2_admin_markup_and_employee_location_privacy(): void
     {
         Storage::fake('local');
-        $admin = User::factory()->create(['role' => 'admin', 'must_change_password' => false]);
+        $admin = User::factory()->create(['name' => 'Admin Rahasia Wi-Fi', 'role' => 'admin', 'must_change_password' => false]);
         $employee = User::factory()->create(['must_change_password' => false, 'face_descriptor' => array_fill(0, 128, 0),
             'reference_photo_path' => UploadedFile::fake()->image('wajah.jpg')->store('reference-photos', 'local')]);
-        \App\Models\Office::create(['name' => 'Kantor', 'latitude' => 0, 'longitude' => 0, 'radius_m' => 100]);
+        $this->travelTo(now()->setDate(2026, 12, 16)->setTime(8, 0));
+        $office = Office::create(['name' => 'Kantor', 'latitude' => 0, 'longitude' => 0, 'radius_m' => 100,
+            'wifi_outage_until' => now()->subMinute()]);
+        $office->ips()->create(['cidr' => '192.0.2.0/24', 'label' => 'Jaringan pertama']);
         $this->actingAs($admin)->get('/admin/kantor')->assertOk()->assertSeeText(['Wi-Fi', 'Normal'])
             ->assertSee('aria-label="Gangguan Wi-Fi"', false);
         $this->get('/admin/pegawai')->assertOk()->assertSee('data-drawer-open="wfh-'.$employee->id.'"', false)
             ->assertDontSee('data-drawer-open="wfh-'.$admin->id.'"', false);
         $this->get('/admin/setting')->assertOk()->assertSeeText('Izinkan presensi di lokasi WFH')
             ->assertSeeText('Jika tidak diizinkan, presensi hanya sah di kantor.');
-        $this->travelTo(now()->setDate(2026, 12, 16)->setTime(8, 0));
+        $otherOffice = Office::create(['name' => 'Kantor lain', 'latitude' => 0, 'longitude' => 1, 'radius_m' => 100,
+            'wifi_outage_until' => now()->addHour(), 'wifi_outage_reason' => 'Alasan gangguan rahasia', 'wifi_outage_by' => $admin->id]);
+        $otherOffice->ips()->create(['cidr' => '198.51.100.0/24', 'label' => 'Jaringan kedua']);
+        Office::create(['name' => 'Kantor nonaktif', 'latitude' => 0, 'longitude' => 2, 'radius_m' => 100, 'is_active' => false]);
         $coordinates = ['latitude' => 1, 'longitude' => 1, 'valid_from' => '2026-12-15'];
         $employee->wfhLocations()->create($coordinates + ['name' => 'Rumah sendiri']);
         $employee->wfhLocations()->create($coordinates + ['name' => 'Rumah nonaktif', 'is_active' => false]);
         User::factory()->create()->wfhLocations()->create($coordinates + ['name' => 'Rumah orang lain']);
         $employee->wfhLocations()->create(['name' => 'Rumah besok', 'valid_from' => '2026-12-17'] + $coordinates);
         $employee->wfhLocations()->create($coordinates + ['name' => 'Rumah kemarin', 'valid_until' => '2026-12-15']);
-        $this->actingAs($employee)->get('/presensi')->assertOk()->assertSee('Rumah sendiri')
+        $response = $this->actingAs($employee)->withServerVariables(['REMOTE_ADDR' => '192.0.2.16'])
+            ->get('/presensi')->assertOk()->assertSee('Rumah sendiri')
             ->assertDontSee('Rumah nonaktif')->assertDontSee('Rumah orang lain')
-            ->assertDontSee('Rumah besok')->assertDontSee('Rumah kemarin');
+            ->assertDontSee('Rumah besok')->assertDontSee('Rumah kemarin')
+            ->assertDontSee(['Kantor nonaktif', '192.0.2.16', '192.0.2.0/24', '198.51.100.0/24',
+                'Alasan gangguan rahasia', 'Admin Rahasia Wi-Fi', 'wifi_outage_until', 'wifi_outage_reason', 'wifi_outage_by']);
+        preg_match('/<script type="application\/json" data-offices>(.*?)<\/script>/s', $response->getContent(), $matches);
+        $offices = json_decode($matches[1], true, flags: JSON_THROW_ON_ERROR);
+        $this->assertSame([
+            [$office->id, true, false],
+            [$otherOffice->id, false, true],
+        ], array_map(fn (array $office) => [$office['id'], $office['ip_is_office'], $office['wifi_outage']], $offices));
         $this->getJson('/presensi/status')->assertOk()->assertJsonCount(1, 'wfh_locations')
             ->assertJsonPath('wfh_locations.0.name', 'Rumah sendiri');
         app(\App\Services\SettingService::class)->update(['wfh_allowed' => false]);
@@ -67,7 +83,7 @@ class PagesTest extends TestCase
             ->assertSeeText('Riwayat presensi pegawai per periode');
     }
 
-    public function test_presensi_v61_markup(): void
+    public function test_presensi_v9_markup(): void
     {
         Storage::fake('local');
         $employee = User::factory()->create([
@@ -77,21 +93,19 @@ class PagesTest extends TestCase
         ]);
 
         $this->actingAs($employee)->get('/presensi')->assertOk()
-            ->assertSee(['data-step-chip', 'data-distance-box', 'data-summary-accuracy', 'data-summary-office', 'data-summary-distance'])
-            ->assertSeeText('Foto Referensi')
-            ->assertSeeInOrder(['data-summary-distance', 'Jaringan', '<dd data-summary-network>-</dd>'], false)
+            ->assertSee(['data-step-chip', 'data-distance-box', 'data-block-retry', 'alt="Foto referensi"'], false)
+            ->assertSeeInOrder(['data-distance-box', 'data-map role', 'Jaringan', 'data-network', 'Akurasi', 'data-accuracy'], false)
+            ->assertDontSee(['attendance-summary', 'attendance-reference', 'data-summary-'])
             ->assertDontSeeText(['Ikuti instruksi gerakan kepala', 'Lokasi Anda saat ini :'])
             ->assertSeeText([
-                'Informasi Lokasi',
-                'Akurasi Lokasi',
-                'Lokasi Presensi',
-                'Jarak',
+                'Memeriksa lokasi',
+                'Lokasi',
             ]);
 
         $employee->update(['reference_photo_path' => null]);
         $this->get('/presensi')->assertOk()
             ->assertSeeText('Wajah referensi belum didaftarkan. Hubungi admin.')
-            ->assertDontSee('data-summary-accuracy');
+            ->assertDontSee(['data-accuracy', 'data-camera-stage']);
     }
 
     public function test_inner_pages_use_cards_v6(): void
@@ -153,17 +167,17 @@ class PagesTest extends TestCase
         ]);
 
         $response = $this->actingAs($employee)->get('/presensi')->assertOk()
-            ->assertSeeInOrder(['Foto Referensi', route('reference.photo', $employee)], false)
+            ->assertSeeInOrder(['camera-preview', route('reference.photo', $employee), 'alt="Foto referensi"'], false)
             ->assertDontSee(['reference-tooltip', 'reference-info', 'reference-caption'])
             ->assertDontSeeText('Foto ini dipakai untuk mencocokkan wajah Anda');
         $html = $response->getContent();
-        $this->assertMatchesRegularExpression('/class="location-empty">\s*<svg\b.*?<\/svg>\s*Lokasi belum tersedia\./s', $html);
+        $this->assertMatchesRegularExpression('/class="distance-box location-empty">\s*<svg\b.*?<\/svg>\s*Lokasi belum tersedia\s*<\/p>/s', $html);
         $this->assertSame(1, substr_count($html, 'data-error role="alert"'));
+        $this->assertMatchesRegularExpression('/class="camera-preview">.*?data-camera-error hidden>.*?data-error role="alert" tabindex="-1".*?data-retry>Ulangi/s', $html);
 
         $styles = file_get_contents(resource_path('css/app.css'));
-        $this->assertMatchesRegularExpression('/@container attendance \(width < 640px\)\s*\{(?:(?!@container).)*?\.reference-photo img\s*\{[^{}]*width:\s*120px;[^{}]*max-height:\s*160px/s', $styles);
-        $this->assertMatchesRegularExpression('/\.location-empty\s*\{[^{}]*display:\s*none;[^{}]*background:\s*var\(--bar\)/', $styles);
-        $this->assertStringContainsString('#attendance:has([data-error]:not([hidden])) .attendance-location:has([data-location][hidden]) .location-empty', $styles);
+        $this->assertStringContainsString('.distance-box.location-empty { display: none; }', $styles);
+        $this->assertStringContainsString('#attendance:has([data-camera-error]:not([hidden])) .attendance-location:has([data-location][hidden]) .location-empty', $styles);
     }
 
     public function test_A03_sidebar_only_offers_attendance_to_employees(): void
@@ -331,7 +345,7 @@ class PagesTest extends TestCase
         $this->get('/presensi')->assertOk()->assertSeeText('Wajah referensi belum didaftarkan. Hubungi admin.')
             ->assertDontSee('id="attendance"', false);
         $employee->update(['reference_photo_path' => UploadedFile::fake()->image('wajah.jpg')->store('reference-photos', 'local')]);
-        $this->get('/presensi')->assertOk()->assertSeeText('Presensi Daring')->assertSeeText('Foto Referensi')
+        $this->get('/presensi')->assertOk()->assertSeeText('Presensi Daring')->assertSee('alt="Foto referensi"', false)
             ->assertSee('id="attendance"', false)->assertSee(route('reference.photo', $employee));
 
         foreach (['/beranda' => 'Hari ini', '/rekap' => 'Rekap Presensi',
@@ -376,7 +390,8 @@ class PagesTest extends TestCase
 
         $this->actingAs(User::factory()->create(['role' => 'admin', 'must_change_password' => false]));
         $report = $this->get('/rekap')->assertOk()
-            ->assertSee('class="report-cards" data-mobile-cards', false)
+            ->assertSee('<table class="report-table" role="table" aria-label="Rekap Presensi">', false)
+            ->assertSee('class="filter-toggle" data-filter-toggle', false)
             ->assertSee('class="primary" data-loading-text="Mencari..."', false);
         $this->assertSame(2, substr_count($report->getContent(), 'class="secondary" data-loading-text="Mengunduh..."'));
 

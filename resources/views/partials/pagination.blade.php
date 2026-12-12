@@ -1,4 +1,4 @@
-@if ($pages->hasPages() || (($showSingle ?? false) && !$pages->isEmpty()))
+@if ($pages->hasPages())
     <nav class="pagination" aria-label="{{ $label }}">
         @if ($pages->previousPageUrl())<a href="{{ $pages->previousPageUrl() }}">Sebelumnya</a>@else <span>Sebelumnya</span> @endif
         @php

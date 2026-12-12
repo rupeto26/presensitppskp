@@ -1,7 +1,7 @@
 import { attendanceMap } from './map';
 import { checkTurn, medianYaw, startTurn, yawRatio } from './liveness';
 import { cameraFeedback, fillAttendanceResult } from './attendance-ui';
-import { distanceSummary } from './attendance-steps.js';
+import { assessLocation, distanceSummary, formatDistance } from './attendance-steps.js';
 import { busyButton } from './ui';
 
 const bestSample = samples => samples.reduce((a, b) => b.accuracy < a.accuracy ? b : a);
@@ -18,24 +18,38 @@ function cameraError(error) {
     }
 }
 
-async function openCamera(video, signal) {
+async function openCamera(video, signal, checkLocation) {
+    signal.throwIfAborted();
     let stream;
     try {
         stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user' }, audio: false });
     } catch (error) {
         throw new Error(cameraError(error), { cause: error });
     }
-    if (signal.aborted) {
-        stream.getTracks().forEach(track => track.stop());
-        signal.throwIfAborted();
-    }
-    video.srcObject = stream;
     try {
-        await video.play();
+        checkLocation();
+        signal.throwIfAborted();
+    } catch (error) {
+        stream.getTracks().forEach(track => track.stop());
+        throw error;
+    }
+    video.hidden = false;
+    video.srcObject = stream;
+    let cancelPlay;
+    try {
+        const aborted = new Promise((_, reject) => {
+            cancelPlay = () => reject(signal.reason);
+            signal.addEventListener('abort', cancelPlay, { once: true });
+        });
+        await Promise.race([video.play(), aborted]);
     } catch (error) {
         signal.throwIfAborted();
         throw new Error('Pratinjau kamera gagal dimulai. Coba lagi.', { cause: error });
+    } finally {
+        signal.removeEventListener('abort', cancelPlay);
     }
+    checkLocation();
+    signal.throwIfAborted();
 }
 
 function watchLocation(signal, collect) {
@@ -201,30 +215,12 @@ async function verifyTurn(video, face, signal, instruct, frame) {
     }
 }
 
-function nearestLocation(sample, locations, withinRadius = false) {
-    const rad = degrees => degrees * Math.PI / 180;
-    let nearest = null;
-    let distance = Infinity;
-    for (const location of locations) {
-        const lat = Number(location.latitude);
-        const lng = Number(location.longitude);
-        const a = Math.sin(rad(lat - sample.lat) / 2) ** 2
-            + Math.cos(rad(lat)) * Math.cos(rad(sample.lat)) * Math.sin(rad(lng - sample.lng) / 2) ** 2;
-        const meters = Math.round(12742000 * Math.asin(Math.sqrt(Math.min(1, a))));
-        if ((!withinRadius || meters <= location.radius_m) && meters < distance) {
-            nearest = location;
-            distance = meters;
-        }
-    }
-    return { location: nearest, distance };
-}
-
 function describeLocation(record) {
     const { mode, office, wfh_location: wfhLocation, distance_m: distance } = record;
     if (wfhLocation) return mode ? `${mode} · ${wfhLocation}` : `Di lokasi WFH: ${wfhLocation}`;
     return [
         mode,
-        distance == null ? null : `dengan jarak ${distance} m`,
+        distance == null ? null : `dengan jarak ${formatDistance(distance)}`,
         office ? `dari ${office}` : null,
     ].filter(Boolean).join(' ');
 }
@@ -235,6 +231,7 @@ export function initAttendance(root) {
     const find = selector => root.querySelector(selector);
     const retry = find('[data-retry]');
     const error = find('[data-error]');
+    const errorPanel = find('[data-camera-error]');
     const locationPanel = find('[data-location]');
     const result = find('[data-result]');
     const conflict = find('[data-conflict]');
@@ -244,25 +241,43 @@ export function initAttendance(root) {
     const cameraStatus = find('[data-camera-status]');
     const stage = find('[data-camera-stage]');
     const feedback = cameraFeedback(stage, find('[data-step-chip]'));
-    const gpsStatus = find('[data-gps]');
+    const waiting = find('[data-location-wait]');
+    const blocked = find('[data-location-block]');
+    const blockedMessage = find('[data-block-message]');
+    const blockedRetry = find('[data-block-retry]');
     const gpsProgress = find('[data-gps-progress]');
     const gpsDots = Array.from(gpsProgress.children);
     const offices = JSON.parse(find('[data-offices]').textContent);
     const wfhLocations = JSON.parse(find('[data-wfh-locations]').textContent);
     const maxAccuracy = Number(root.dataset.maxGpsAccuracy);
+
     let run;
-    let gpsRun;
-    let samples = [];
-    let displayedSample;
+    // An aborted getUserMedia request can still resolve with an active stream.
+    let cameraTask;
     let updateMap;
     let payload;
     let confirmTarget;
     let reloadOnRetry = false;
 
-    function stop() {
-        run?.abort();
+    function closeCamera() {
         video.srcObject?.getTracks().forEach(track => track.stop());
         video.srcObject = null;
+    }
+
+    function stopFace(current) {
+        current?.faceRun?.abort();
+        if (current) {
+            current.faceRun = null;
+            current.capture = null;
+        }
+        closeCamera();
+        feedback.hide();
+    }
+
+    function stop() {
+        run?.controller.abort();
+        clearTimeout(run?.expiry);
+        stopFace(run);
     }
 
     function instruct(message) {
@@ -270,181 +285,210 @@ export function initAttendance(root) {
     }
 
     function showError(message) {
+        stop();
         instruct('');
-        feedback.hide();
-        error.textContent = message;
-        error.hidden = false;
-        error.focus();
-        retry.hidden = false;
-    }
-
-    function showLocationSummary(accuracy, office, distance) {
-        find('[data-summary-accuracy]').textContent = accuracy == null ? '-' : `${Math.round(accuracy)} m`;
-        find('[data-summary-office]').textContent = office ?? '-';
-        find('[data-summary-distance]').textContent = distance == null ? '-' : `${distance} m`;
-    }
-
-    function showDistance(office, distance, wfhLocation, mode) {
-        const { outside, label } = distanceSummary(office, distance, wfhLocation, mode);
-        const distanceBox = find('[data-distance-box]');
-        if (outside) distanceBox.dataset.state = 'outside';
-        else delete distanceBox.dataset.state;
-        find('[data-distance-label]').textContent = label;
-    }
-
-    function hideGpsProgress() {
-        gpsStatus.textContent = '';
+        waiting.hidden = blocked.hidden = true;
         gpsProgress.hidden = true;
+        stage.hidden = errorPanel.hidden = false;
+        error.textContent = message;
+        error.focus();
     }
 
-    function currentLocation() {
-        samples = freshSamples(samples);
-        if (!samples.length) return null;
-        const best = bestSample(samples);
-        return best.accuracy <= maxAccuracy ? { samples, best } : null;
+    function showLocation(accuracy, { office, distance, wfhLocation, mode, network, networkWarning }) {
+        const summary = distanceSummary(office, distance, wfhLocation, mode);
+        find('[data-distance-box]').toggleAttribute('data-outside', summary.outside);
+        find('[data-distance-label]').textContent = summary.label;
+        find('[data-accuracy]').textContent = accuracy == null ? 'Tidak tersedia' : Math.round(accuracy) + ' m';
+        const networkLabel = find('[data-network]');
+        networkLabel.textContent = network;
+        networkLabel.classList.toggle('status-warning', Boolean(networkWarning));
     }
 
-    function showGpsProgress() {
-        const message = 'Mengambil lokasi';
-        if (gpsStatus.textContent !== message) gpsStatus.textContent = message;
-        gpsProgress.hidden = false;
-        gpsDots.forEach((dot, index) => dot.toggleAttribute('data-filled', index < samples.length));
-        if (!samples.length) return;
-        const best = bestSample(samples);
-        if (best === displayedSample) return;
+    function showWaiting() {
+        blocked.hidden = true;
+        stage.hidden = false;
+        waiting.hidden = false;
+        instruct('');
+    }
 
-        displayedSample = best;
-        const { location: office, distance } = nearestLocation(best, offices);
-        const { location: wfhLocation } = nearestLocation(best, wfhLocations, true);
-        showLocationSummary(best.accuracy, office?.name, office ? distance : null);
-        showDistance(office, distance, wfhLocation);
-        locationPanel.hidden = false;
-        const mapNode = find('[data-map]');
-        const mapStatus = find('[data-map-status]');
-        try {
-            if (updateMap) updateMap(best, office, wfhLocation);
-            else updateMap = attendanceMap(mapNode, best, office, mapStatus, wfhLocations, wfhLocation);
-        } catch (error) {
-            console.error(error);
-            mapStatus.textContent = 'Peta gagal ditampilkan. Jarak dan akurasi tetap tersedia.';
+    function reconcile(current) {
+        if (current.controller.signal.aborted || current.submitting) return;
+        clearTimeout(current.expiry);
+        current.samples = freshSamples(current.samples);
+        const best = current.samples.length ? bestSample(current.samples) : null;
+        const assessment = best ? assessLocation(best, offices, wfhLocations) : null;
+        if (best && best !== current.displayedSample) {
+            current.displayedSample = best;
+            showLocation(best.accuracy, assessment);
+            locationPanel.hidden = false;
+            const mapNode = find('[data-map]');
+            const mapStatus = find('[data-map-status]');
+            try {
+                const { office, wfhLocation } = assessment;
+                if (updateMap) updateMap(best, office, wfhLocation);
+                else updateMap = attendanceMap(mapNode, best, office, mapStatus, wfhLocations, wfhLocation);
+            } catch (failure) {
+                console.error(failure);
+                mapStatus.textContent = 'Peta gagal ditampilkan. Jarak dan akurasi tetap tersedia.';
+            }
+        }
+
+        if (best && (current.collecting || assessment.state === 'continue')) {
+            current.expiry = setTimeout(() => reconcile(current), Math.max(0, best.ts + 30_000 - Date.now()));
+        }
+        if (assessment && assessment.state !== 'continue') {
+            stopFace(current);
+            waiting.hidden = true;
+            stage.hidden = false;
+            if (blockedMessage.textContent !== assessment.message) blockedMessage.textContent = assessment.message;
+            blocked.dataset.state = assessment.state;
+            blockedRetry.textContent = assessment.state === 'network' ? 'Periksa lagi' : 'Periksa lokasi lagi';
+            blocked.hidden = false;
+            instruct('');
+            return;
+        }
+        if (!best || best.accuracy > maxAccuracy) {
+            stopFace(current);
+            if (!best) {
+                current.displayedSample = null;
+                locationPanel.hidden = true;
+            }
+            showWaiting();
+            if (!current.collecting) {
+                if (best) showError(`Akurasi ${Math.round(best.accuracy)} m melebihi batas ${maxAccuracy} m. Coba di area terbuka.`);
+                else void collectLocation(current);
+            }
+            return;
+        }
+
+        const retryHadFocus = document.activeElement === blockedRetry;
+        blocked.hidden = waiting.hidden = true;
+        if (current.modelError) {
+            showError(current.modelError);
+            return;
+        }
+        if (current.capture) {
+            if (current.collecting) {
+                instruct('Wajah terverifikasi. Menunggu lokasi.');
+                return;
+            }
+            const timezone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+            if (!timezone) {
+                showError('Zona waktu perangkat tidak tersedia. Periksa setelan tanggal dan waktu.');
+                return;
+            }
+            current.submitting = true;
+            clearTimeout(current.expiry);
+            payload = { ...current.capture, samples: current.samples, client_timezone: timezone,
+                latitude: best.lat, longitude: best.lng, accuracy: best.accuracy };
+            void submit();
+        } else if (!current.faceRun) {
+            stage.hidden = false;
+            if (current.face && !cameraTask) startFace(current);
+            else instruct(current.face ? 'Menyiapkan kamera' : 'Memuat model wajah');
+        }
+        if (retryHadFocus) {
+            cameraStatus.tabIndex = -1;
+            cameraStatus.focus();
         }
     }
 
-    function collectLocation() {
-        if (gpsRun) return gpsRun.promise;
-        const ready = currentLocation();
-        if (ready) return Promise.resolve();
-
-        samples = [];
-        displayedSample = undefined;
-        locationPanel.hidden = true;
-        showLocationSummary(null, null, null);
-        showGpsProgress();
-
-        const controller = new AbortController();
-        const promise = (async () => {
+    async function collectLocation(current) {
+        const { signal } = current.controller;
+        current.collecting = true;
+        gpsProgress.hidden = false;
+        gpsDots.forEach(dot => dot.removeAttribute('data-filled'));
+        const receivedTimes = new Map();
+        try {
             if (!window.isSecureContext) throw new Error('Lokasi memerlukan HTTPS. Buka alamat Presensi yang aman.');
             if (!navigator.geolocation) throw new Error('Lokasi tidak tersedia di perangkat atau browser ini.');
-            const receivedTimes = new Map();
-            await watchLocation(controller.signal, sample => {
+            await watchLocation(signal, sample => {
                 const receivedAt = Date.now();
+                if (receivedAt - sample.ts >= 30_000) return 0;
                 const previousReceipt = receivedTimes.get(sample.ts);
                 receivedTimes.set(sample.ts, receivedAt);
-                samples = freshSamples(samples);
-                if (previousReceipt === receivedAt) return samples.length;
-                if (previousReceipt !== undefined || samples.some(item => item.ts === sample.ts)) sample.ts = receivedAt;
-                if (!samples.some(item => item.ts === sample.ts)) {
-                    samples.push(sample);
-                    samples.sort((a, b) => a.ts - b.ts);
+                current.samples = freshSamples(current.samples);
+                if (previousReceipt === receivedAt) return current.samples.length;
+                if (previousReceipt !== undefined || current.samples.some(item => item.ts === sample.ts)) sample.ts = receivedAt;
+                if (!current.samples.some(item => item.ts === sample.ts)) {
+                    current.samples.push(sample);
+                    current.samples.sort((a, b) => a.ts - b.ts);
                 }
-                showGpsProgress();
-                return samples.length;
+                gpsDots.forEach((dot, index) => dot.toggleAttribute('data-filled', index < current.samples.length));
+                reconcile(current);
+                return current.samples.length;
             });
-
-            const location = currentLocation();
-            if (!location) {
-                if (!samples.length) throw new Error('Lokasi tidak tersedia. Nyalakan lokasi dan coba di area terbuka.');
-                throw new Error(`Akurasi ${Math.round(bestSample(samples).accuracy)} m melebihi batas ${maxAccuracy} m. Coba di area terbuka.`);
-            }
-        })().finally(() => {
-            hideGpsProgress();
-            gpsRun = undefined;
-        });
-        gpsRun = { controller, promise };
-        return promise;
-    }
-
-    async function captureFace(signal) {
-        if (!window.isSecureContext) throw new Error('Kamera memerlukan HTTPS. Buka alamat Presensi yang aman.');
-        if (!navigator.mediaDevices?.getUserMedia) throw new Error('Kamera tidak tersedia di perangkat atau browser ini.');
-        let face;
-        try {
-            face = await import('./face');
-            await face.loadFace();
-        } catch (error) {
-            throw new Error('Model wajah gagal dimuat. Periksa koneksi lalu coba lagi.', { cause: error });
+            signal.throwIfAborted();
+            if (!freshSamples(current.samples).length) throw new Error('Lokasi tidak tersedia. Nyalakan lokasi dan coba di area terbuka.');
+            current.collecting = false;
+            gpsProgress.hidden = true;
+            reconcile(current);
+        } catch (failure) {
+            if (!signal.aborted) showError(failure.message);
         }
-        signal.throwIfAborted();
-        instruct('Meminta izin kamera...');
-        await openCamera(video, signal);
-        feedback.step({ modelReady: true });
-        const capture = await verifyTurn(video, face, signal, instruct, feedback.frame);
-        video.poster = capture.snapshot;
-        video.srcObject?.getTracks().forEach(track => track.stop());
-        video.srcObject = null;
-        return capture;
     }
 
-    async function verify() {
+    function startFace(current) {
+        const controller = new AbortController();
+        const { signal } = controller;
+        current.faceRun = controller;
+        instruct('Meminta izin kamera');
+        cameraTask = (async () => {
+            if (!navigator.mediaDevices?.getUserMedia) throw new Error('Kamera tidak tersedia di perangkat atau browser ini.');
+            await openCamera(video, signal, () => reconcile(current));
+            signal.throwIfAborted();
+            feedback.step({ modelReady: true });
+            const capture = await verifyTurn(video, current.face, signal, instruct, feedback.frame);
+            reconcile(current);
+            signal.throwIfAborted();
+            current.capture = capture;
+            video.poster = current.capture.snapshot;
+            closeCamera();
+        })().catch(failure => {
+            if (signal.aborted) return;
+            console.error(failure.cause ?? failure);
+            showError(failure.message || 'Verifikasi gagal. Coba lagi.');
+        }).finally(() => {
+            cameraTask = undefined;
+            if (current.faceRun === controller) current.faceRun = null;
+            if (run) reconcile(run);
+        });
+    }
+
+    function verify() {
         stop();
         payload = null;
         reloadOnRetry = false;
-        run = new AbortController();
-        const { signal } = run;
-        retry.hidden = true;
-        error.hidden = true;
-        stage.hidden = false;
-        video.hidden = false;
-        feedback.step({ modelReady: false });
-        instruct('Memuat model wajah...');
-        try {
-            const locationAttempt = collectLocation();
-            const [capture] = await Promise.all([
-                captureFace(signal).then(capture => {
-                    signal.throwIfAborted();
-                    if (gpsRun) instruct('Wajah terverifikasi. Menunggu lokasi.');
-                    return capture;
-                }),
-                locationAttempt,
-            ]);
-            signal.throwIfAborted();
-            if (!currentLocation()) {
-                instruct('Wajah terverifikasi. Menunggu lokasi.');
-                await collectLocation();
-            }
-            signal.throwIfAborted();
-            const location = currentLocation();
-            if (!location) throw new Error('Sampel lokasi sudah kedaluwarsa. Ulangi verifikasi.');
-            const timezone = Intl.DateTimeFormat().resolvedOptions().timeZone;
-            if (!timezone) throw new Error('Zona waktu perangkat tidak tersedia. Periksa setelan tanggal dan waktu.');
-            const { samples, best } = location;
-            payload = { ...capture, samples, client_timezone: timezone, latitude: best.lat, longitude: best.lng, accuracy: best.accuracy };
-            await submit();
-        } catch (failure) {
-            if (signal.aborted) return;
-            stop();
-            console.error(failure.cause ?? failure);
-            showError(failure.message || 'Verifikasi gagal. Coba lagi.');
-        }
+        const current = { controller: new AbortController(), samples: [] };
+        run = current;
+        errorPanel.hidden = true;
+        error.textContent = '';
+        locationPanel.hidden = true;
+        showWaiting();
+        void collectLocation(current);
+        void import('./face').then(async face => {
+            await face.loadFace();
+            current.face = face;
+        }).catch(failure => {
+            console.error(failure);
+            current.modelError = 'Model wajah gagal dimuat. Periksa koneksi lalu coba lagi.';
+        }).then(() => reconcile(current));
     }
-
     async function submit(confirm = false) {
-        if (!payload) return;
+        if (!payload || run.controller.signal.aborted) return;
+        if (payload.samples.some(sample => Date.now() - sample.ts >= 30_000)) {
+            payload = null;
+            if (conflict.open) conflict.close('confirm');
+            showError('Sampel lokasi sudah kedaluwarsa. Ulangi verifikasi.');
+            return;
+        }
+        const { signal } = run.controller;
         feedback.step({ modelReady: true, phase: 'verified' });
         cameraStatus.textContent = 'Menyimpan presensi…';
         try {
             const response = await fetch(root.dataset.endpoint, {
                 method: 'POST',
+                signal,
                 headers: { Accept: 'application/json', 'Content-Type': 'application/json', 'X-CSRF-TOKEN': document.querySelector('meta[name="csrf-token"]').content },
                 body: JSON.stringify({ ...payload, confirm_overwrite: confirm, confirm_target: confirm ? confirmTarget : undefined }),
             }).catch(cause => {
@@ -458,6 +502,7 @@ export function initAttendance(root) {
                 console.error(error);
                 return {};
             });
+            signal.throwIfAborted();
             if (response.status === 409) {
                 const { existing, pending, side } = data;
                 confirmTarget = `${pending.at.slice(0, 10)}:${side}`;
@@ -491,17 +536,21 @@ export function initAttendance(root) {
             const distance = field('distance_m');
             const wfhLocation = field('wfh_location');
             const mode = field('mode');
-            showLocationSummary(field('accuracy_m'), office?.name, distance);
-            showDistance(office, distance, wfhLocation, mode);
-            find('[data-summary-network]').textContent = field('wifi_outage') ? field('note') : field('ip_is_office') ? 'Kantor' : 'Luar kantor';
+            showLocation(field('accuracy_m'), {
+                office, distance, wfhLocation, mode,
+                network: field('wifi_outage') ? 'Wi-Fi kantor sedang gangguan' : field('ip_is_office') ? 'Wi-Fi kantor' : 'Bukan Wi-Fi kantor',
+                networkWarning: field('wifi_outage'),
+            });
             fillAttendanceResult(result, { side, at: field('at'), mode, officeName: office?.name, wfhName: wfhLocation?.name });
             payload = null;
             feedback.step({ modelReady: true, saved: true });
             cameraStatus.textContent = '';
             await feedback.finish();
+            signal.throwIfAborted();
             result.hidden = false;
             result.focus();
         } catch (failure) {
+            if (signal.aborted) return;
             if (conflict.open) conflict.close('confirm');
             console.error(failure.cause ?? failure);
             showError(failure.message);
@@ -509,8 +558,19 @@ export function initAttendance(root) {
     }
 
     retry.addEventListener('click', () => {
+        if (errorPanel.hidden) return;
         if (reloadOnRetry) location.reload();
         else verify();
+    });
+    blockedRetry.addEventListener('click', () => {
+        if (blocked.hidden || run.controller.signal.aborted) return;
+        if (blocked.dataset.state === 'network') {
+            blockedRetry.disabled = true;
+            stop();
+            location.reload();
+        } else {
+            verify();
+        }
     });
     conflict.addEventListener('submit', async event => {
         if (event.submitter !== confirmButton) return;
@@ -539,15 +599,12 @@ export function initAttendance(root) {
     });
     window.addEventListener('pagehide', () => {
         stop();
-        feedback.hide();
-        gpsRun?.controller.abort();
     });
     const hiddenLimit = 120_000;
     let hiddenSince;
     let hiddenTimer;
     function pauseCamera() {
-        if (!video.srcObject || run?.signal.aborted) return;
-        stop();
+        if (!run?.faceRun || run.controller.signal.aborted) return;
         showError('Kamera dimatikan setelah tab tidak terlihat selama dua menit.');
     }
 

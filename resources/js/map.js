@@ -51,9 +51,13 @@ export function attendanceMap(node, sample, office, status, wfhLocations, wfhLoc
     const position = [sample.lat, sample.lng];
     const map = createMap(node, position, 16, status);
     const marker = L.marker(position, {
-        alt: 'Posisi Anda',
-        icon: L.icon({ iconUrl: markerIcon, iconRetinaUrl: markerIcon2x, className: 'user-map-marker', iconSize: [44, 44], iconAnchor: [22, 44], popupAnchor: [0, -39] }),
-    }).addTo(map).bindPopup('Posisi Anda');
+        title: 'Posisi Anda',
+        keyboard: false,
+        icon: L.divIcon({ className: 'user-map-marker', iconSize: [24, 24] }),
+    }).addTo(map);
+    const markerNode = marker.getElement();
+    markerNode.setAttribute('role', 'img');
+    markerNode.setAttribute('aria-label', 'Posisi Anda');
     const wfhAreas = new Map();
     for (const location of wfhLocations) {
         const area = circle(map, [location.latitude, location.longitude], location.radius_m, { color: '#B8860B', dashArray: '6 5' });
@@ -73,7 +77,7 @@ export function attendanceMap(node, sample, office, status, wfhLocations, wfhLoc
         marker.setLatLng(point);
         if (currentOffice !== office) {
             area?.remove();
-            area = office ? circle(map, [Number(office.latitude), Number(office.longitude)], office.radius_m) : null;
+            area = office ? circle(map, [office.latitude, office.longitude], office.radius_m, { color: '#332C2B' }) : null;
             const outline = area?.getElement();
             if (outline && !radiusDrawn) {
                 outline.setAttribute('pathLength', '100');
@@ -87,18 +91,19 @@ export function attendanceMap(node, sample, office, status, wfhLocations, wfhLoc
         currentWfh = wfhLocation;
         bounds = L.latLngBounds([point]);
         const visibleArea = wfhAreas.get(wfhLocation?.id) ?? area;
+        if (area) bounds.extend(area.getBounds());
         if (visibleArea) bounds.extend(visibleArea.getBounds());
-        else for (const wfhArea of wfhAreas.values()) bounds.extend(wfhArea.getBounds());
+        else if (!area) for (const wfhArea of wfhAreas.values()) bounds.extend(wfhArea.getBounds());
         if (needsFit) fit();
     };
     update(sample, office, wfhLocation);
     const resize = new ResizeObserver(() => {
-        map.invalidateSize({ pan: false });
+        if (!node.clientWidth || !node.clientHeight) return;
+        map.invalidateSize({ pan: false, animate: false });
         fit();
     });
     resize.observe(node);
     map.once('unload', () => resize.disconnect());
-    marker.openPopup();
     return update;
 }
 

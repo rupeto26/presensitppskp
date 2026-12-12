@@ -35,10 +35,13 @@ class ReportController extends Controller
             $query->reorder('date', 'desc');
         }
 
+        $rows = $query->paginate(50)->appends($filters);
+
         return view('rekap', [
             'filters' => $filters,
-            'report' => $report,
-            'rows' => $query->paginate(50)->appends($filters),
+            'today' => now('Asia/Jakarta')->toDateString(),
+            'rows' => $rows,
+            'employee' => $admin ? null : ($rows->first()?->user ?? $request->user()->loadMissing('unit')),
             'riskThreshold' => $riskThreshold,
             'units' => $admin ? Unit::orderBy('name')->get() : collect(),
             'types' => $admin ? EmployeeType::orderBy('name')->get() : collect(),

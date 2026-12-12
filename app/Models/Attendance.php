@@ -79,4 +79,20 @@ class Attendance extends Model
 
         return sprintf('%02d:%02d:%02d', intdiv($seconds, 3600), intdiv($seconds % 3600, 60), $seconds % 60);
     }
+
+    public function reportWorkDuration(): string
+    {
+        if (! $this->in_at || ! $this->out_at) {
+            return '-';
+        }
+
+        $seconds = max(0, $this->out_at->timestamp - $this->in_at->timestamp);
+
+        return self::reportMinutes(intdiv($seconds, 60));
+    }
+
+    public static function reportMinutes(int $minutes): string
+    {
+        return $minutes < 60 ? "{$minutes} m" : intdiv($minutes, 60).' j '.($minutes % 60).' m';
+    }
 }

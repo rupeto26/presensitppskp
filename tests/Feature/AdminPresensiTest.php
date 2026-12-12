@@ -184,7 +184,7 @@ class AdminPresensiTest extends TestCase
         $this->actingAs($this->admin)->patch('/admin/kantor/'.$office->id, ['is_active' => false] + $this->officeFields())
             ->assertRedirect('/admin/kantor')->assertSessionHasNoErrors();
         $this->recordAt(16)->assertOk()->assertJsonPath('attendance.out_office_id', null)->assertJsonPath('attendance.out_mode', 'WFH');
-        $this->get('/rekap')->assertOk()->assertSee('<td>Kantor uji</td>', false);
+        $this->get('/rekap')->assertOk()->assertSeeText('Kantor uji')->assertSeeText("0\u{00A0}m");
     }
 
     public function test_K04_used_office_cannot_be_deleted(): void
@@ -196,7 +196,7 @@ class AdminPresensiTest extends TestCase
             ->assertJsonPath('errors.record.0', 'Kantor sudah tercatat dalam presensi. Nonaktifkan kantor untuk mengeluarkannya dari pilihan presensi.');
         $this->assertModelExists($office);
         $this->assertSame($office->id, Attendance::sole()->in_office_id);
-        $this->get('/rekap')->assertOk()->assertSee('<td>Kantor uji</td>', false);
+        $this->get('/rekap')->assertOk()->assertSeeText('Kantor uji')->assertSeeText("0\u{00A0}m");
     }
 
     public function test_K05_next_attendance_uses_the_updated_radius(): void
@@ -289,7 +289,7 @@ class AdminPresensiTest extends TestCase
         $this->actingAs($this->admin)->delete('/admin/ip-kantor/'.$ip->id)->assertRedirect('/admin/ip-kantor')->assertSessionHasNoErrors();
         $this->recordAt(16)->assertOk()->assertJsonPath('attendance.out_ip_is_office', false)
             ->assertJsonPath('attendance.out_mode', 'WFH');
-        $this->get('/rekap')->assertOk()->assertSeeText('Luar');
+        $this->get('/rekap')->assertOk()->assertSeeText('WFH')->assertDontSeeText('IP luar');
     }
 
     public function test_I05_ip_of_inactive_office_is_outside_even_when_gps_matches_an_active_office(): void
@@ -299,7 +299,7 @@ class AdminPresensiTest extends TestCase
         $inactive->ips()->create(['cidr' => '203.0.113.0/24', 'label' => 'Uji']);
         $this->withServerVariables(['REMOTE_ADDR' => '203.0.113.9']);
         $this->recordAt(8)->assertOk()->assertJsonPath('attendance.in_mode', 'WFH')->assertJsonPath('attendance.in_ip_is_office', false);
-        $this->get('/rekap')->assertOk()->assertSeeText('Luar');
+        $this->get('/rekap')->assertOk()->assertSeeText('WFH')->assertDontSeeText('IP luar');
     }
 
     public function test_P10_replacing_reference_changes_the_next_face_comparison(): void

@@ -11,12 +11,21 @@ export function fillAttendanceResult(result, record) {
 
 export function cameraFeedback(stage, chip) {
     const video = stage.querySelector('video');
+    const preview = stage.querySelector('.camera-preview');
     const guide = stage.querySelector('.face-guide');
     const arrow = stage.querySelector('[data-turn-arrow]');
     const meter = stage.querySelector('[data-turn-meter]');
     const progress = stage.querySelector('[data-turn-progress]');
     const fill = progress.firstElementChild;
     const done = stage.querySelector('[data-turn-done]');
+
+    function sizePreview() {
+        if (!video.videoWidth || !video.videoHeight || video.hidden) return;
+        preview.style.setProperty('--video-ratio', video.videoWidth / video.videoHeight);
+    }
+
+    video.addEventListener('loadedmetadata', sizePreview);
+    video.addEventListener('resize', sizePreview);
 
     function step(state) {
         const current = cameraStep(state);
@@ -45,6 +54,7 @@ export function cameraFeedback(stage, chip) {
         stage.hidden = true;
         video.hidden = true;
         video.removeAttribute('poster');
+        preview.style.removeProperty('--video-ratio');
         stage.removeAttribute('data-finishing');
         frame(NaN);
         step({ modelReady: false });

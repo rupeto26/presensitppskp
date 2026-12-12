@@ -168,12 +168,12 @@ class PhotoRetentionTest extends TestCase
         $report = route('rekap.index', ['start_date' => '2026-11-30', 'end_date' => '2026-11-30']);
         $snapshot = route('presensi.snapshot', [$attendance, 'in']);
         $this->actingAs(User::factory()->create(['role' => 'admin', 'must_change_password' => false]));
-        $this->get($report)->assertOk()->assertSeeText('Lihat foto masuk');
+        $this->get($report)->assertOk()->assertSeeText('Foto masuk')->assertSee('data-snapshot href="'.$snapshot.'"', false);
         $this->get($snapshot)->assertOk();
 
         $this->artisan('presensi:prune-photos')->assertSuccessful();
 
-        $this->get($report)->assertOk()->assertSeeText('Foto dihapus (retensi)')->assertDontSeeText('Lihat foto');
+        $this->get($report)->assertOk()->assertSeeText('Foto dihapus (retensi)')->assertDontSee('data-snapshot href=', false);
         $this->get($snapshot)->assertNotFound();
         $this->get(route('presensi.snapshot', [$attendance, 'out']))->assertNotFound();
         $this->actingAs($this->employee)->get($snapshot)->assertForbidden();

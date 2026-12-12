@@ -17,6 +17,7 @@
         @case('x')<path d="m6 6 12 12M6 18 18 6"/>@break
         @case('rotate-ccw')<path d="M3 12a9 9 0 1 1 3 6.7M3 5v7h7"/>@break
         @case('check')<path d="m5 12 5 5 9-10"/>@break
+        @case('warning')<path d="M12 3 2 21h20L12 3Zm0 6v5m0 3h.01"/>@break
         @case('face-scan')<path d="M3 8V3h5m8 0h5v5m0 8v5h-5m-8 0H3v-5m5-6h.01m8 0h.01M12 10v3m-3 3q3 3 6 0"/>@break
         @case('user')<circle cx="12" cy="8" r="3.5"/><path d="M5 21v-1a7 7 0 0 1 14 0v1"/>@break
         @case('users')<circle cx="9" cy="8" r="3"/><path d="M3 21v-2a6 6 0 0 1 12 0v2M16 5a3 3 0 0 1 0 6m2 3a5 5 0 0 1 3 5v2"/>@break

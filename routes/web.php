@@ -5,6 +5,7 @@ use App\Http\Controllers\AdminEmployeeController;
 use App\Http\Controllers\AdminSettingController;
 use App\Http\Controllers\AttendanceController;
 use App\Http\Controllers\AuthController;
+use App\Http\Controllers\ProfileController;
 use App\Http\Controllers\ReportController;
 use App\Http\Middleware\RequireAdmin;
 use App\Http\Middleware\RequireChangedPassword;
@@ -33,7 +34,7 @@ Route::middleware('auth')->group(function () {
 
         Route::middleware(RequireChangedPassword::class)->group(function () {
             Route::get('/beranda', [AttendanceController::class, 'home'])->name('beranda');
-            Route::view('/profil', 'profil')->name('profil');
+            Route::get('/profil', ProfileController::class)->name('profil');
             Route::get('/foto-referensi/{user}', [AttendanceController::class, 'referencePhoto'])->name('reference.photo');
             Route::get('/presensi/status', [AttendanceController::class, 'status'])->name('presensi.status');
             Route::get('/rekap', [ReportController::class, 'index'])->name('rekap.index');

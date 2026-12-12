@@ -1,0 +1,50 @@
+name: presensi
+
+# Jalankan stack ../underground/portal-pskp/database lebih dahulu (jaringan portal-pskp-db).
+x-app: &app
+  build: .
+  image: presensi-app:latest
+  env_file: .env.docker
+  restart: unless-stopped
+  environment:
+    DB_HOST: database
+    DB_PORT: 3306
+  volumes:
+    - app-storage:/var/www/html/storage
+  networks:
+    - default
+    - shared_database
+
+services:
+  web:
+    <<: *app
+    ports:
+      - "127.0.0.1:8300:80"
+
+  queue:
+    <<: *app
+    user: www-data
+    command: php artisan queue:work --sleep=3 --tries=3 --timeout=90 --max-time=3600
+    healthcheck:
+      disable: true
+    depends_on:
+      web:
+        condition: service_healthy
+
+  scheduler:
+    <<: *app
+    user: www-data
+    command: php artisan schedule:work
+    healthcheck:
+      disable: true
+    depends_on:
+      web:
+        condition: service_healthy
+
+volumes:
+  app-storage:
+
+networks:
+  shared_database:
+    external: true
+    name: portal-pskp-db

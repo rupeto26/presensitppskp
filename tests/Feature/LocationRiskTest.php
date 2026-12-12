@@ -247,7 +247,7 @@ class LocationRiskTest extends TestCase
         $this->previous(now()->subDay())->update(['in_risk_score' => 0, 'in_risk_flags' => []]);
 
         $this->get('/rekap?risk_only=1')->assertOk()->assertSee('Pegawai Risiko')
-            ->assertDontSee('Hanya yang perlu dicek')->assertDontSee('Lokasi perlu dicek')->assertDontSee('STATIC_SAMPLES')
+            ->assertDontSee('Hanya yang perlu dicek')->assertDontSee('Perlu dicek · skor')->assertDontSee('STATIC_SAMPLES')
             ->assertViewHas('rows', fn ($rows) => $rows->total() === 2);
         foreach (['unduh', 'unduh-lengkap'] as $path) {
             $sheet = $this->sheet('/rekap/'.$path.'?risk_only=1');
@@ -270,8 +270,8 @@ class LocationRiskTest extends TestCase
         $other->attendances()->create(['date' => now()->toDateString(), 'in_at' => now(), 'in_risk_score' => 39]);
         $this->actingAs($this->admin());
 
-        $this->get('/rekap')->assertOk()->assertSee('Pegawai Aman')->assertSee('Lokasi perlu dicek (skor 40) saat keluar')
-            ->assertDontSee('Lokasi perlu dicek (skor 39)');
+        $this->get('/rekap')->assertOk()->assertSee('Pegawai Aman')->assertSee('Perlu dicek · skor 40 (keluar)')
+            ->assertDontSee('Perlu dicek · skor 39');
         $this->get('/rekap?risk_only=1')->assertOk()
             ->assertViewHas('rows', fn ($rows) => $rows->total() === 1 && $rows->first()->user_id === $this->employee->id);
         $basic = $this->sheet('/rekap/unduh?risk_only=1');
@@ -280,6 +280,7 @@ class LocationRiskTest extends TestCase
         $this->assertNotContains('Kode sinyal Keluar', $basic[0]);
 
         $flagged->update(['in_at' => now()->subHour(), 'in_risk_score' => 45, 'in_risk_flags' => ['REPEAT_COORD', LocationRiskService::FEW_SAMPLES]]);
+        $this->get('/rekap?risk_only=1')->assertOk()->assertSeeText(['Perlu dicek · skor 45 (masuk)', 'Perlu dicek · skor 40 (keluar)']);
         [$headings, $row] = $this->sheet('/rekap/unduh-lengkap?risk_only=1');
         $data = array_combine($headings, $row);
         $this->assertSame(45, $data['Skor risiko Masuk']);

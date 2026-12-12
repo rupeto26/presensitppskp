@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { cameraStep, resultSummary } from '../../resources/js/attendance-steps.js';
+import { assessLocation, cameraStep, distanceSummary, formatDistance, resultSummary } from '../../resources/js/attendance-steps.js';
 
 const ready = { modelReady: true, phase: null, error: false, saved: false };
 
@@ -43,11 +43,67 @@ test('the check-out summary shows WFH without an office name', () => {
     assert.equal(resultSummary({ ...record, wfhName: 'Rumah' }).place, 'WFH · Rumah');
 });
 
-test('the distance box follows the confirmed WFH result when radii overlap', async () => {
-    const { distanceSummary } = await import('../../resources/js/attendance-steps.js');
+test('the distance box follows the confirmed WFH result when radii overlap', () => {
     const office = { name: 'Kantor', radius_m: 100 };
     const wfh = { name: 'Rumah' };
     assert.deepEqual(distanceSummary(office, 47, wfh), { outside: false, label: '47 m dari Kantor' });
     assert.deepEqual(distanceSummary(office, 47, wfh, 'WFH'), { outside: false, label: 'Di lokasi WFH: Rumah' });
     assert.deepEqual(distanceSummary(office, 101, null), { outside: true, label: '101 m dari Kantor, di luar radius' });
+});
+
+const office = { name: 'Kantor', latitude: 0, longitude: 0, radius_m: 100, ip_is_office: false, wifi_outage: false };
+const home = { name: 'Rumah', latitude: 0, longitude: 0.01, radius_m: 100 };
+const gps = (lng, accuracy = 10) => ({ lat: 0, lng, accuracy });
+
+test('a sample well outside both radii is blocked with the nearest office distance', () => {
+    const result = assessLocation(gps(0.02), [office], [home]);
+    assert.equal(result.state, 'outside');
+    assert.equal(result.message, 'Anda 2,2 km dari Kantor. Presensi hanya bisa di kantor atau lokasi WFH Anda.');
+    assert.equal(result.networkWarning, false);
+    assert.match(assessLocation(gps(0.02), [office], []).message, /Presensi hanya bisa di kantor\.$/);
+});
+
+test('uncertainty at either edge of the office radius lets the server decide', () => {
+    assert.equal(assessLocation(gps(0.001, 80), [office], []).state, 'continue');
+    assert.equal(assessLocation(gps(0.0008, 80), [office], []).state, 'continue');
+});
+
+test('WFH remains eligible even if office Wi-Fi is absent', () => {
+    const result = assessLocation(gps(0.01), [office], [home]);
+    assert.equal(result.state, 'continue');
+    assert.equal(result.mode, 'WFH');
+    assert.equal(result.networkWarning, false);
+    assert.equal(assessLocation(gps(0.0008, 10), [office], [{ ...home, longitude: 0.00175 }]).state, 'continue');
+});
+
+test('only the nearest office decides the Wi-Fi block and an outage permits continuing', () => {
+    const other = { ...office, longitude: 0.0003, ip_is_office: true };
+    const blocked = assessLocation(gps(0), [other, office], []);
+    assert.equal(blocked.state, 'network');
+    assert.equal(blocked.message, 'Sambungkan ke Wi-Fi kantor untuk presensi WFO.');
+    assert.equal(assessLocation(gps(0), [other], []).state, 'continue');
+    const outage = assessLocation(gps(0), [{ ...office, wifi_outage: true }], []);
+    assert.equal(outage.state, 'continue');
+    assert.equal(outage.network, 'Wi-Fi kantor sedang gangguan');
+});
+
+test('without an active office, WFH may continue and other positions are blocked', () => {
+    assert.equal(assessLocation(gps(0.01), [], [home]).state, 'continue');
+    for (const locations of [[], [home]]) {
+        const result = assessLocation(gps(0), [], locations);
+        assert.equal(result.state, 'outside');
+        assert.equal(result.message, 'Anda di luar lokasi presensi yang terdaftar.');
+    }
+});
+
+test('new best samples can unblock and block camera verification again', () => {
+    const knownOffice = { ...office, ip_is_office: true };
+    const samples = [gps(0.003, 40), gps(0.0001, 18), gps(0.004, 8)];
+    assert.deepEqual(samples.map(sample => assessLocation(sample, [knownOffice], []).state), ['outside', 'continue', 'outside']);
+});
+
+test('distance uses whole metres and Indonesian kilometre formatting', () => {
+    for (const [meters, expected] of [[999, '999 m'], [1000, '1 km'], [1200, '1,2 km'], [27000, '27 km']]) {
+        assert.equal(formatDistance(meters), expected);
+    }
 });

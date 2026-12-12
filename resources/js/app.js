@@ -116,23 +116,11 @@ if (navToggle) {
     });
 }
 
-const period = document.querySelector('[data-date-range]');
-if (period) {
-    const fields = [...period.querySelectorAll('input')];
-    const summary = period.querySelector('summary');
-    const formatter = new Intl.DateTimeFormat('id-ID', { day: '2-digit', month: 'short', year: 'numeric', timeZone: 'UTC' });
-    for (const field of fields) field.addEventListener('invalid', () => { period.open = true; });
-    period.addEventListener('change', () => {
-        const dates = fields.map(field => field.valueAsDate);
-        if (dates.every(Boolean)) document.querySelector('#period-value').textContent = dates.map(date => formatter.format(date)).join(' - ');
-    });
-    period.addEventListener('keydown', event => {
-        if (event.key === 'Escape' && period.open) {
-            event.preventDefault();
-            period.open = false;
-            summary.focus();
-        }
-    });
+const report = document.querySelector('#report-form');
+if (report) {
+    import('./period-picker.js')
+        .then(({ initPeriodPicker }) => initPeriodPicker(report))
+        .catch(error => console.error(error));
 }
 
 for (const button of document.querySelectorAll('[data-fill-ip]')) {

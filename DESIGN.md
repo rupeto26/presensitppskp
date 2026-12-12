@@ -259,3 +259,88 @@ Masalah v7.1: lima isian bertumpuk penuh lebar, peta kecil di bawah dan menampil
   - sudah lewat: "Berakhir" (abu)
   Baris kecil: "Radius 300 m · 15 Des 2026 – 31 Des 2026" atau "Radius 300 m · Mulai 15 Des 2026, tanpa batas". Tanggal bahasa Indonesia.
 - Lencana angka di tombol rumah daftar pegawai menghitung lokasi yang berlaku hari ini.
+
+## Tabel Rekap Presensi v8 (2026-12-12, menggantikan aturan tabel Rekap lama, "tiru screenshot 4", dan kartu HP rekap)
+Masalah: 17 kolom sempit, teks bertabrakan, geser samping, data identitas berulang di tiap baris pegawai, dan hal penting (terlambat, lupa keluar) tersembunyi di kolom terakhir. Prinsip: satu baris = satu hari kerja, terbaca sekilas, tanpa geser samping pada lebar >= 768 px. Unduhan Excel TIDAK berubah.
+
+**Kolom (desktop dan tablet)**
+1. **Tanggal:** angka tanggal besar (22 px, 700, tabular) dengan "Des 2026" dan nama hari ("Jumat") 13 px di sampingnya.
+2. **Pegawai** (hanya admin): nama tebal; baris kedua NIK 13 px; baris ketiga unit 13 px, maksimal 2 baris, teks penuh di `title`.
+3. **Masuk:** jam besar "09.59" (18 px, 700, tabular) + lencana mode di kanannya. Baris kedua 13 px: "Kementerian ATR/BPN · 35 m" atau "<nama lokasi WFH> · 8,2 km dari kantor" (>= 1000 m memakai km satu desimal, koma). Baris ketiga hanya bila ada hal tak biasa: catatan lokasi, atau "IP luar" untuk WFO tanpa catatan. IP kantor yang normal tidak ditulis di layar.
+4. **Keluar:** sama. Kosong: "Belum presensi" bila tanggalnya hari ini (WIB), selain itu "Tidak presensi".
+5. **Jam kerja:** "8 j 12 m" (tabular). Bila belum lengkap: "-".
+6. **Status:** lencana bertumpuk/berbaris: "Tepat waktu" hanya bila ada jam masuk, tidak terlambat, tidak pulang cepat, dan tidak kurang presensi keluar; "Terlambat 1 j 44 m" (di bawah 60: "Terlambat 12 m"); "Pulang cepat 20 m"; "Tidak presensi keluar" (hanya tanggal lampau; hari ini memakai "Masih bekerja"); admin: "Perlu dicek · skor 55" dengan sisi masuk/keluar. Di bawahnya tautan foto admin ("Foto masuk", "Foto keluar", tetap `data-snapshot`) atau "Foto dihapus (retensi)".
+
+**Gaya**
+- Tanpa garis vertikal dan tanpa kotak bingkai; hanya garis horizontal 1 px `--card-line`, kepala tabel lengket 13 px tebal latar `#F7F3EE` (bukan huruf kapital semua), isi padding 14 px 12 px, rata atas. Hover baris latar `#FBF8F4`. Tanpa garis warna di sisi baris.
+- Lencana: pakai keluarga `admin-badge` yang ada. WFO `#E9F5F1`/`#116B59`; WFH `#FFF6CC`/`#6B5200`; Terlambat dan Pulang cepat `#FFF1DC`/`#7A4300`; Tidak presensi keluar dan Perlu dicek `#FDECEC`/`#8F1D1D`; Tepat waktu hijau; Masih bekerja abu. Teks selalu ada, warna bukan satu-satunya penanda. Kontras AA.
+- Jam memakai `<time datetime>` lengkap dengan detik, dan detik tersedia di `title`.
+- Pegawai biasa: identitas (nama, NIK samar, unit) tampil SEKALI sebagai baris judul kartu hasil, bukan kolom. Admin: judul kartu "Daftar presensi". Di kanan judul: "<n> presensi".
+- Kosong: ikon kalender 40 px, "Tidak ada presensi pada periode ini.", teks bantu "Ubah periode atau filter di atas."
+- Paginasi disembunyikan bila hanya satu halaman.
+
+**HP (< 768 px):** daftar satu kartu per hari: baris atas tanggal + jam kerja; admin menambah nama + NIK; dua blok Masuk | Keluar berdampingan (jam besar, lencana mode, lokasi dan jarak); baris bawah lencana status dan tautan foto. Tanpa tabel label-nilai dan tanpa kotak di dalam kotak; pemisah garis tipis saja.
+
+## Pemilih periode Rekap v8.1 (2026-12-12, menggantikan dua isian tanggal yang terbuka di bawah tombol)
+- **Tombol periode:** ikon kalender, "1 Des – 12 Des 2026", lalu jumlah hari "12 hari" 13 px dan chevron yang berputar 180 derajat saat terbuka (180 ms). Saat terbuka garis tombol `#C8102E`.
+- **Panel melayang** tepat di bawah tombol (tidak mendorong isi halaman), latar putih, radius 14 px, bayangan lembut, di atas kartu tabel. Desktop: kolom kiri pilihan cepat, kanan dua bulan berdampingan. Kontainer sempit: satu bulan, pilihan cepat jadi baris chip di atas. HP (< 768 px): lembar dari bawah (dialog modal) satu bulan, sel minimal 44 px.
+- **Pilihan cepat:** Hari ini, 7 hari terakhir, Bulan ini, Bulan lalu, 30 hari terakhir. Yang cocok dengan rentang sekarang ditandai (latar charcoal teks putih, aria-pressed).
+- **Kalender:** minggu mulai Senin, nama hari dan bulan Indonesia. Klik pertama = awal, klik kedua = akhir (otomatis ditukar bila terbalik). Saat memilih akhir, rentang sementara mengikuti kursor atau fokus. Ujung rentang lingkaran `#C8102E` teks putih; tengah pita menyambung `#FBE9EC`; hari ini bergaris emas `#FDD000`; hari Minggu teks `#8F1D1D`. Maksimal 93 hari: tanggal di luar jangkauan redup dan tidak bisa dipilih, dengan teks "Maksimal 93 hari."
+- **Kaki panel:** ringkasan langsung "1 Des – 12 Des 2026 · 12 hari", tombol "Batal" dan "Terapkan" (merah). "Terapkan" langsung memuat hasil dengan filter lain tetap. Batal, Esc, atau klik di luar mengembalikan nilai semula.
+- **Gerak:** panel muncul dari tombol (opacity + scale .97 + geser 6 px, 180 ms, `--enter`), menutup 120 ms. Ganti bulan: kalender bergeser 24 px sesuai arah + memudar, 200 ms. Pita rentang melebar dari ujung awal (160 ms); ujung terpilih membesar dari .8 ke 1 (140 ms). Angka jumlah hari berganti dengan geser kecil. Setelah hasil dimuat, baris rekap muncul berurutan (opacity + 6 px, 180 ms, jeda 25 ms, hanya 10 baris pertama). `prefers-reduced-motion`: tanpa gerak.
+- **Aksesibilitas:** pola grid kalender WAI-ARIA: panah, Home/End, PageUp/PageDown, Enter/Spasi, Esc; fokus kembali ke tombol; perubahan rentang diumumkan `aria-live`. Tanpa JavaScript, dua isian tanggal bawaan tetap tampil dan berfungsi.
+
+## Saringan antislop untuk Rekap v8 dan v8.1 (2026-12-12, mode During, dial tetap ENERGY 1 / RHYTHM 1 / MOTION 2)
+Membaca ini sebagai: layar kerja rekap kehadiran untuk pegawai dan admin kementerian, bahasa visual panel resmi PSKP. Keputusan layar: "hari mana yang bermasalah?" Titik fokus: lencana pengecualian.
+- **Dihapus karena hanya hiasan (R-19):** baris rekap muncul berurutan dan angka jumlah hari bergeser. Gantinya status memuat yang jujur: setelah "Terapkan", tombol berisi "Memuat..." dan tabel diredupkan sampai halaman baru tampil (R-27).
+- **Lencana hanya untuk pengecualian (R-09):** WFO dan "Tepat waktu" menjadi teks biasa 13 px `#5C524F`. Lencana tersisa: WFH, Terlambat, Pulang cepat, Tidak presensi keluar, Perlu dicek. "Masih bekerja" teks biasa. Dengan begitu hari bermasalah langsung terlihat.
+- **Sudut (R-11):** pilihan cepat bersudut 8 px, bukan pil. Lingkaran hanya untuk ujung rentang tanggal.
+- **Bayangan (R-12):** hanya panel periode, karena memang melayang di atas isi.
+- **Alasan gerak (R-31):** panel tumbuh dari tombol = menunjukkan asalnya; kalender bergeser = arah waktu; pita melebar = rentang yang sedang dipilih; chevron = keadaan buka/tutup.
+- **Motif:** tanggal merah untuk hari Minggu dan lingkaran merah PSKP, seperti kalender dinding kantor.
+- Teks kosong menyebut sebab dan tindakan: "Belum ada presensi pada 1 Des – 12 Des 2026. Pilih periode lain atau longgarkan filter."
+
+## Saringan unslop untuk Rekap (2026-12-12, mode polish)
+Hasil audit layar 1280 px: tidak ada gradien, glow, emoji, atau kata promosi. Merek PSKP, palet, font, dan susunan tetap. Arah:
+- **Produk:** rekap jam masuk dan keluar pegawai Ditjen PSKP, untuk menemukan hari yang bermasalah.
+- **Karakter:** resmi, teliti, hangat.
+- **Dunia:** buku absen dan kalender dinding kantor.
+- **Momen:** kalender periode. Satu-satunya tempat di layar ini yang kaya warna dan gerak.
+- **Ciri khas:** angka tanggal hari Minggu merah `#8F1D1D`, di kalender dan juga di kolom Tanggal tabel.
+
+Temuan dan perbaikan (hanya lingkup /rekap, gaya bersama halaman lain tidak berubah):
+1. Jarak di luar kisi 4 px (11,2 / 9,1 / 7,7 / 6,3 / 5,6 / 3 px pada filter, tombol, lencana): pakai 4, 8, 12, 16, 24; kelipatan 2 boleh di dalam lencana.
+2. Sudut tidak sefamili (kontrol 4 px di kartu 16 px): kontrol filter, tombol, dan tombol periode 8 px; lencana 6 px; panel 14 px; isi panel 8 px.
+3. Terlalu banyak ukuran teks (9): pakai 13, 14, 16, 18, 22, 28 saja. Lencana 13 px, judul kartu 18 px.
+4. Terlalu banyak tebal: tebal hanya untuk angka tanggal, jam, nama pegawai, judul, dan lencana pengecualian. Label filter dan kepala tabel bobot 600 warna `#5C524F` boleh tetap.
+5. Titik tengah menggantung di ujung baris ("Contoh ·"): jarak berada di barisnya sendiri di bawah nama lokasi, tanpa titik tengah.
+6. Semua tombol di baris filter setinggi 44 px; isian sejajar dalam satu baris dasar.
+7. Gerak hanya `transform` dan `opacity` (pita rentang memakai `scaleX` dari ujung awal, bukan `width`), satu kurva `--enter`, tanpa `transition: all`. Tombol ditekan: scale .98.
+8. Label dan teks pendek tanpa titik di akhir: "Maksimal 93 hari".
+Tidak dipakai dari unslop karena bertentangan dengan arah yang sudah ada: ikon lucide (aplikasi punya set ikon sendiri) dan penggantian font.
+
+## Halaman Profil v9 (2026-12-12, antislop During + unslop; dial ENERGY 1 / RHYTHM 1 / MOTION 1)
+Membaca ini sebagai: kartu pegawai digital untuk pegawai kementerian, bahasa visual panel resmi PSKP. Keputusan layar: "apakah data saya siap untuk presensi, dan di mana saya boleh presensi?"
+- **Dunia:** kartu identitas kantor. **Titik fokus:** foto pegawai. **Ciri khas:** foto potret 3:4 seperti pas foto, bukan lingkaran kecil.
+- **Lebar:** isi maksimal 880 px, rata kiri dengan judul halaman, supaya data pendek tidak terentang.
+- **Kartu pegawai** (satu kartu): kiri foto 160 x 212 px sudut 12 px, `object-fit: cover`, titik fokus 50% 30%, garis `#E3DCD3`; tanpa foto: inisial 48 px di latar `#F1ECE6`. `alt` "Foto wajah referensi". Di bawah foto: status wajah 13 px, ikon centang hijau `#116B59` atau ikon peringatan `#8F1D1D` + teks (bukan warna saja). Kanan: nama 22 px tebal, baris "Tipe pegawai, Unit kerja" 14 px, lalu daftar data dua kolom label/isi: label 13 px biasa `#5C524F` lebar 140 px, isi 16 px `#1C1917`; baris dipisah garis tipis. Isi lebih menonjol daripada label.
+- **Data kosong:** "Belum diisi" `#5C524F`. Bila ada yang kosong, satu kalimat di bawah daftar menyebut datanya: "NIK dan unit kerja belum diisi. Hubungi admin untuk melengkapinya." Tidak tampil bila lengkap. Untuk admin kalimatnya: "... Lengkapi lewat menu Pegawai & admin." dengan tautan.
+- **Lokasi presensi** (kartu kedua, hanya pegawai): judul 18 px; tiap lokasi satu baris: kiri "Kantor" atau "WFH" 13 px lebar 80 px, kanan nama 16 px dan syarat/masa berlaku 13 px. "Berlaku sekarang" teks biasa; yang belum mulai memakai lencana "Mulai 14 Des 2026" `#FFF6CC`/`#6B5200`.
+- **Keamanan akun** (baris terakhir, bukan kartu penuh): "Kata sandi" + tombol sekunder "Ganti kata sandi" ke `password.edit`.
+- Jarak kisi 4 px: dalam kartu 24, antar kelompok 24, antar baris 12. Sudut kartu 16, tombol 8. Ukuran teks hanya 13, 14, 16, 18, 22, 28.
+- **HP (< 640 px):** foto 120 x 160 px di atas, nama di bawahnya, label di atas isi. Tanpa geser samping.
+- Tanpa animasi baru. Hover dan fokus memakai gaya yang ada.
+
+## Presensi Daring v9 (2026-12-12, antislop During + unslop; dial ENERGY 1 / RHYTHM 1 / MOTION 2; menggantikan susunan tiga kolom dan baris ringkasan)
+Membaca ini sebagai: layar tugas harian satu menit untuk pegawai. Keputusan layar: "apa yang harus saya lakukan sekarang?" **Titik fokus:** kamera dan perintahnya. **Ciri khas:** pas foto referensi di sudut kamera, seperti petugas mencocokkan wajah dengan kartu.
+- **Muat satu layar tanpa gulir** pada desktop >= 1024 px lebar dan >= 640 px tinggi viewport (uji 1366x768 jendela 1366x625 sampai 650, 1536x790, 1920x950, 2560x1300). Kartu mengisi `100dvh` dikurangi bilah atas, judul, dan padding lewat flex/grid (`min-height: 0`), BUKAN angka piksel tetap per layar dan bukan `zoom`/`transform: scale`. Tinggi < 640 px: ukuran minimal dipakai dan halaman bergulir biasa; tidak ada isi yang terpotong. Judul halaman boleh lebih rapat di halaman ini (ikon 44 px, jarak 16 px) bila tinggi < 760 px.
+- **Dua kolom:** kamera `minmax(0, 1.7fr)`, lokasi `minmax(280px, 1fr)`, jarak 24 px, garis pemisah tipis. Isi maksimal 1440 px.
+- **Kamera:** perintah 22 px tebal + "2 dari 3" teks 14 px; video `object-fit: contain` di bingkai arang yang mengisi sisa tinggi, rasio asli, wajah tidak terpotong; panduan wajah, panah, dan batang toleh tetap menempel pada gambar video, bukan pada bingkai kosong. Batang toleh tidak menggeser tata letak (ruang dicadangkan).
+- **Foto referensi:** 3:4, tinggi 22% bingkai (min 88 px, maks 160 px), kiri bawah, garis putih 2 px, sudut 8 px, label "Foto referensi" untuk pembaca layar. Bila menimpa wajah atau panah pada bingkai sempit, pindah ke area kosong di samping video. Di HP: 64 x 84 px.
+- **Panel lokasi:** judul "Lokasi" 18 px; kotak jarak (sekali saja); peta mengisi sisa tinggi (min 180 px); di bawahnya daftar dua baris label/isi 13/16 px: Jaringan ("Wi-Fi kantor" / "Bukan Wi-Fi kantor" / "Wi-Fi kantor sedang gangguan"), Akurasi ("12 m"). Di lokasi WFH atau di luar radius, Jaringan tetap tampil netral, bukan peringatan.
+- **Jarak:** < 1000 m "47 m"; >= 1000 m kilometer koma satu desimal, tanpa desimal bila nol atau >= 10 km ("1,2 km", "27 km"). Berlaku di kotak jarak, pesan, dan dialog presensi ulang.
+- **Keadaan berhenti (di luar / salah jaringan):** bingkai kamera berisi ikon pin atau jaringan 40 px, pesan 18 px, dan satu tombol merah, teks terang di arang. Foto referensi disembunyikan. Peta tetap tampil menunjukkan posisi dan kantor. Saat menunggu sampel pertama: "Memeriksa lokasi".
+- **Hasil berhasil, galat, dan dialog konflik** memakai gaya yang ada dan juga muat satu layar.
+- **HP dan tablet (< 1024 px):** satu kolom: perintah, kamera, lokasi. Bergulir wajar; perintah dan kamera terlihat utuh tanpa gulir di 375x667. Tanpa geser samping.
+- Penanda peta posisi memakai merah PSKP `#C8102E`, bukan penanda biru bawaan Leaflet; lingkaran kantor arang `#332C2B`; WFH tetap emas putus-putus.
+- Gerak: yang ada saja; keadaan berhenti muncul dengan opacity 180 ms. `prefers-reduced-motion` tanpa gerak.

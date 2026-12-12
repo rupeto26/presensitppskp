@@ -48,11 +48,11 @@ class AttendanceController extends Controller
 
         return view('presensi', [
             'hasReference' => $hasReference,
-            'offices' => $hasReference ? $service->activeOffices() : [],
+            'offices' => $hasReference ? $service->officesForPage($request->ip()) : [],
             'wfhLocations' => $hasReference && $settings->all()['wfh_allowed'] === '1'
                 ? $service->activeWfhLocations($user, today('Asia/Jakarta')) : [],
             'maxGpsAccuracy' => $hasReference ? $settings->all()['max_gps_accuracy_m'] : null,
-            'user' => $hasReference ? $user->loadMissing('unit') : $user,
+            'user' => $user,
         ]);
     }
 

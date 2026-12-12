@@ -12,8 +12,8 @@
             <div>@include('admin.wifi-badge')</div>
             @if ($record->wifiOutageActive())
                 <dl class="stack">
-                    <div><dt>Admin</dt><dd>{{ $record->outageBy?->name ?? '—' }}</dd></div>
-                    <div><dt>Mulai</dt><dd>{{ $record->outageLogs->firstWhere('action', 'start')?->created_at->copy()->setTimezone('Asia/Jakarta')->format('d/m/Y H:i:s') ?? '—' }} WIB</dd></div>
+                    <div><dt>Admin</dt><dd>{{ $record->outageBy?->name ?? '-' }}</dd></div>
+                    <div><dt>Mulai</dt><dd>{{ $record->outageLogs->firstWhere('action', 'start')?->created_at->copy()->setTimezone('Asia/Jakarta')->format('d/m/Y H:i:s') ?? '-' }} WIB</dd></div>
                     <div><dt>Alasan</dt><dd>{{ $record->wifi_outage_reason }}</dd></div>
                 </dl>
                 @if ($record->is_active)
@@ -51,7 +51,7 @@
                         @foreach ($record->outageLogs as $log)
                             <li>
                                 <time datetime="{{ $log->created_at->toIso8601String() }}">{{ $log->created_at->copy()->setTimezone('Asia/Jakarta')->format('d/m/Y H:i:s') }} WIB</time>
-                                · {{ $log->user?->name ?? '—' }} · {{ $log->action === 'start' ? 'Mulai' : 'Selesai' }}
+                                · {{ $log->user?->name ?? '-' }} · {{ $log->action === 'start' ? 'Mulai' : 'Selesai' }}
                                 @if ($log->reason)<p>{{ $log->reason }}</p>@endif
                             </li>
                         @endforeach

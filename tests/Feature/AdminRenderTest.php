@@ -55,8 +55,8 @@ class AdminRenderTest extends TestCase
             '/admin/kantor' => ['Kantor Utama', 'Kantor Cabang', 'Aktifkan mode gangguan', 'Akhiri gangguan', 'Router sedang diganti'],
             '/admin/ip-kantor' => ['192.0.2.0/24', 'Isi dengan IP saya'],
             '/admin/setting' => ['Simpan pengaturan', 'Pulihkan bawaan'],
-            '/rekap' => ['WFH · Rumah Jakarta', 'IP luar, mode gangguan Wi-Fi', 'Tidak presensi keluar'],
-            '/rekap?unit_id='.$unit->id.'&employee_type_id='.$type->id.'&user_id='.$employee->id => ['WFH · Rumah Jakarta'],
+            '/rekap' => ['WFH', 'Rumah Jakarta', 'IP luar, mode gangguan Wi-Fi', 'Tidak presensi keluar'],
+            '/rekap?unit_id='.$unit->id.'&employee_type_id='.$type->id.'&user_id='.$employee->id => ['WFH', 'Rumah Jakarta'],
             '/rekap?risk_only=1' => ['IP luar, mode gangguan Wi-Fi'],
             '/profil' => [$admin->name], '/ganti-password' => ['Simpan kata sandi'],
         ];
@@ -68,7 +68,7 @@ class AdminRenderTest extends TestCase
             } elseif (str_contains($path, 'unit_id=')) {
                 $response->assertDontSeeText('IP luar, mode gangguan Wi-Fi');
             } elseif ($path === '/rekap?risk_only=1') {
-                $response->assertDontSeeText('WFH · Rumah Jakarta');
+                $response->assertDontSeeText('Rumah Jakarta');
             }
             $this->assertControlTargets($response->getContent(), $path);
         }
