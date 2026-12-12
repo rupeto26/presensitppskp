@@ -76,7 +76,7 @@
                     @endif
                 @endunless
             </div>
-            <p>{{ $rows->total() }} presensi</p>
+            <p>{{ $rows->total() - $absentCount }} presensi{{ $absentCount > 0 ? " · {$absentCount} tidak hadir" : '' }}</p>
         </header>
 
         <div class="report-desktop">

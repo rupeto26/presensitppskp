@@ -12,3 +12,8 @@ Schedule::command('presensi:prune-photos')
     ->monthlyOn(1, '01:00')
     ->timezone('Asia/Jakarta')
     ->withoutOverlapping();
+
+Schedule::command('presensi:sync-holidays')
+    ->monthlyOn(2, '01:30')
+    ->timezone('Asia/Jakarta')
+    ->withoutOverlapping();

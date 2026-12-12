@@ -2,7 +2,9 @@
 @php
     $at = $attendance->{$side.'_at'};
 @endphp
-@if ($at)
+@if (!$attendance->exists)
+    <p>Tidak hadir</p>
+@elseif ($at)
     @php
         $mode = $attendance->{$side.'_mode'};
         $location = match ($mode) {

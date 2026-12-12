@@ -9,7 +9,9 @@
     @if ($early > 0)
         <span class="admin-badge badge-warn">Pulang cepat {{ $attendance::reportMinutes($early) }}</span>
     @endif
-    @if (!$attendance->in_at && $attendance->out_at)
+    @if (!$attendance->exists)
+        <span class="admin-badge badge-missing">Tidak hadir</span>
+    @elseif (!$attendance->in_at && $attendance->out_at)
         <span class="admin-badge badge-missing">Tidak presensi masuk</span>
     @elseif ($attendance->in_at && !$attendance->out_at && $date <= $today)
         @if ($date === $today)

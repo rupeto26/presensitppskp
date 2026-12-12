@@ -3,11 +3,14 @@
 namespace App\Http\Controllers;
 
 use App\Models\EmployeeType;
+use App\Models\Holiday;
 use App\Models\Office;
 use App\Models\OfficeIp;
 use App\Models\Unit;
+use App\Services\HolidaySyncService;
 use App\Services\IpMatcher;
 use Closure;
+use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -23,12 +26,22 @@ class AdminCatalogController extends Controller
             'name' => 'Nama', 'latitude' => 'Lintang', 'longitude' => 'Bujur', 'radius_m' => 'Radius (m)', 'is_active' => 'Aktif',
         ]],
         'ip-kantor' => [OfficeIp::class, 'IP kantor', ['office_id' => 'Kantor', 'cidr' => 'CIDR', 'label' => 'Label']],
+        'hari-libur' => [Holiday::class, 'Hari Libur', ['date' => 'Tanggal', 'name' => 'Nama', 'type' => 'Tipe']],
     ];
 
     public function index(Request $request, string $catalog)
     {
         [$class, $title, $fields] = self::CATALOGS[$catalog];
-        $query = $class::query()->orderBy('id');
+        $year = null;
+        $query = $class::query();
+        if ($catalog === 'hari-libur') {
+            $year = filter_var($request->query('year'), FILTER_VALIDATE_INT, ['options' => ['min_range' => 1, 'max_range' => 9999]])
+                ?: now('Asia/Jakarta')->year;
+            $query->whereBetween('date', [sprintf('%04d-01-01', $year), sprintf('%04d-12-31', $year)])->orderBy('date');
+        } else {
+            $query->orderBy('id');
+        }
+
         if ($catalog === 'kantor') {
             $query->with([
                 'outageBy:id,name',
@@ -41,6 +54,7 @@ class AdminCatalogController extends Controller
             'title' => $title,
             'currentIp' => $request->ip(),
             'fields' => $fields,
+            'year' => $year,
             'records' => $query->get(),
             'offices' => $catalog === 'ip-kantor' ? Office::query()->orderBy('name')->get() : collect(),
         ]);
@@ -51,18 +65,21 @@ class AdminCatalogController extends Controller
         [$class] = self::CATALOGS[$catalog];
         $record = $this->saveCatalog($request, $catalog, null, fn () => $class::create($this->validated($request, $catalog)));
 
-        return $this->back($catalog, 'Data berhasil ditambahkan.')->with('highlight', $record->id);
+        return $this->back($catalog, 'Data berhasil ditambahkan.', $record)->with('highlight', $record->id);
     }
 
     public function update(Request $request, string $catalog, string $record)
     {
         [$class] = self::CATALOGS[$catalog];
         $record = $this->recordId($record);
-        $this->saveCatalog($request, $catalog, $record, function () use ($request, $catalog, $class, $record) {
-            $class::findOrFail($record)->update($this->validated($request, $catalog, $record));
+        $model = $this->saveCatalog($request, $catalog, $record, function () use ($request, $catalog, $class, $record) {
+            $model = $class::findOrFail($record);
+            $model->update($this->validated($request, $catalog, $record));
+
+            return $model;
         });
 
-        return $this->back($catalog, 'Data berhasil diperbarui.')->with('highlight', $record);
+        return $this->back($catalog, 'Data berhasil diperbarui.', $model)->with('highlight', $record);
     }
 
     public function destroy(string $catalog, string $record)
@@ -121,9 +138,24 @@ class AdminCatalogController extends Controller
             ->with('highlight', $id);
     }
 
-    private function back(string $catalog, string $message)
+    public function syncHolidays(HolidaySyncService $holidays)
     {
-        return redirect($this->adminListUrl('admin.catalog.index', [$catalog]))->with('success', $message);
+        $added = $holidays->sync();
+        if ($added === null) {
+            return redirect($this->adminListUrl('admin.catalog.index', ['hari-libur']))
+                ->withErrors(['sync' => HolidaySyncService::FAILURE_MESSAGE]);
+        }
+
+        return $this->back('hari-libur', "{$added} tanggal baru ditambahkan.");
+    }
+
+    private function back(string $catalog, string $message, ?Model $record = null)
+    {
+        $url = $record instanceof Holiday
+            ? route('admin.catalog.index', ['catalog' => $catalog, 'year' => (int) substr($record->date, 0, 4)])
+            : $this->adminListUrl('admin.catalog.index', [$catalog]);
+
+        return redirect($url)->with('success', $message);
     }
 
     private function recordId(string $record): int
@@ -159,6 +191,11 @@ class AdminCatalogController extends Controller
         $rules = match ($catalog) {
             'unit' => ['name' => [...$name, Rule::unique('units')->ignore($record)]],
             'tipe-pegawai' => ['name' => [...$name, Rule::unique('employee_types')->ignore($record)]],
+            'hari-libur' => [
+                'date' => ['required', 'date_format:Y-m-d', Rule::unique('holidays')->ignore($record)],
+                'name' => ['required', 'string', 'max:120'],
+                'type' => ['required', Rule::in(array_keys(Holiday::TYPES))],
+            ],
             'kantor' => [
                 'name' => $name,
                 'latitude' => ['required', 'numeric', 'between:-90,90'],
@@ -182,7 +219,11 @@ class AdminCatalogController extends Controller
 
         $request->merge(['_form' => $record === null ? 'create' : 'edit-'.$record]);
         try {
-            $data = $request->validate($rules);
+            $data = $request->validate($rules, [], $catalog === 'hari-libur' ? ['date' => 'tanggal', 'type' => 'tipe'] : []);
+            if ($catalog === 'hari-libur' && $record === null) {
+                $data['source'] = 'admin';
+            }
+
             if ($catalog === 'ip-kantor') {
                 $office = Office::query()->lockForUpdate()->find($data['office_id']);
                 if (! $office) {

@@ -8,6 +8,7 @@ use App\Models\User;
 use App\Services\AttendanceReportService;
 use App\Services\SettingService;
 use Illuminate\Http\Request;
+use Illuminate\Pagination\LengthAwarePaginator;
 use Illuminate\Support\Carbon;
 use Illuminate\Validation\ValidationException;
 use PhpOffice\PhpSpreadsheet\Cell\DataType;
@@ -30,17 +31,18 @@ class ReportController extends Controller
         $admin = $request->user()->role === 'admin';
         $riskThreshold = $this->riskThreshold($request);
 
-        $query = $report->query($request->user(), $filters, $riskThreshold);
-        if (! $admin) {
-            $query->reorder('date', 'desc');
-        }
-
-        $rows = $query->paginate(50)->appends($filters);
+        $results = $report->rows($request->user(), $filters, $riskThreshold);
+        $page = LengthAwarePaginator::resolveCurrentPage();
+        $rows = new LengthAwarePaginator($results->forPage($page, 50), $results->count(), 50, $page, [
+            'path' => $request->url(),
+            'query' => $filters,
+        ]);
 
         return view('rekap', [
             'filters' => $filters,
             'today' => now('Asia/Jakarta')->toDateString(),
             'rows' => $rows,
+            'absentCount' => $results->filter(fn ($row) => ! $row->exists)->count(),
             'employee' => $admin ? null : ($rows->first()?->user ?? $request->user()->loadMissing('unit')),
             'riskThreshold' => $riskThreshold,
             'units' => $admin ? Unit::orderBy('name')->get() : collect(),
@@ -67,10 +69,10 @@ class ReportController extends Controller
             return $this->invalidFilters($request, $exception);
         }
         $riskThreshold = $this->riskThreshold($request);
-        $query = $report->query($request->user(), $filters, $riskThreshold);
+        $rows = $report->rows($request->user(), $filters, $riskThreshold);
         $filename = $detailed ? 'rekap-presensi-lengkap.xlsx' : 'rekap-presensi.xlsx';
 
-        return response()->streamDownload(function () use ($query, $report, $detailed, $riskThreshold) {
+        return response()->streamDownload(function () use ($rows, $report, $detailed, $riskThreshold) {
             $book = new Spreadsheet;
             $sheet = $book->getActiveSheet();
             $sheet->setTitle('Rekap Presensi');
@@ -78,7 +80,7 @@ class ReportController extends Controller
             $sheet->freezePane('A2');
             $index = 2;
 
-            foreach ($query->lazy(500) as $attendance) {
+            foreach ($rows as $attendance) {
                 foreach ($report->row($attendance, $detailed, $riskThreshold) as $column => $value) {
                     if ($value !== null) {
                         $sheet->setCellValueExplicit(

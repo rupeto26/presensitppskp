@@ -9,7 +9,7 @@
         <a href="{{ route('admin.employees.index') }}" @if(request()->routeIs('admin.employees.index')) aria-current="page" @endif>
             @include('partials.icon', ['icon' => 'users']) Pegawai &amp; admin
         </a>
-        @foreach (['unit' => ['Unit kerja', 'building'], 'tipe-pegawai' => ['Tipe pegawai', 'list'], 'kantor' => ['Kantor', 'map-pin'], 'ip-kantor' => ['IP kantor', 'network']] as $catalog => [$label, $menuIcon])
+        @foreach (['unit' => ['Unit kerja', 'building'], 'tipe-pegawai' => ['Tipe pegawai', 'list'], 'kantor' => ['Kantor', 'map-pin'], 'ip-kantor' => ['IP kantor', 'network'], 'hari-libur' => ['Hari Libur', 'calendar']] as $catalog => [$label, $menuIcon])
             <a href="{{ route('admin.catalog.index', $catalog) }}" @if (request()->route('catalog') === $catalog) aria-current="page" @endif>
                 @include('partials.icon', ['icon' => $menuIcon]) {{ $label }}
             </a>

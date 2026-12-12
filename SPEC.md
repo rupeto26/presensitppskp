@@ -166,3 +166,32 @@ Aturan server (`AttendanceService::record`, pencocokan wajah, skor risiko, pesan
 ### Tambahan Tampilan Rekap v8 (2026-12-12): presensi masuk yang hilang
 - Ada keluar tanpa masuk: sel Masuk menulis "Tidak presensi", dan Status memuat lencana "Tidak presensi masuk" (keluarga yang sama dengan "Tidak presensi keluar"), berlaku juga untuk hari ini. Hari seperti ini tidak pernah "Tepat waktu".
 - NIK atau unit kerja yang kosong tidak ditampilkan sama sekali (tanpa "-"), di tabel dan kartu. Excel tidak berubah.
+
+## Rekap: hari tidak hadir dan hari libur (2026-12-12, disetujui pemilik)
+
+### Hari kerja
+- Hari kerja = Senin sampai Jumat yang bukan hari libur. Sabtu dan Minggu tidak pernah dianggap tidak hadir. Belum ada izin, sakit, cuti, atau dinas luar.
+- Batas jam masuk/keluar (`jam_batas_masuk_keluar`) TIDAK berubah. Presensi setelah batas tetap Keluar; itu aturan pemilik, bukan bug.
+
+### Hari libur (tanggal merah dan cuti bersama)
+- Tabel baru `holidays`: `date` (unik), `name`, `type` (`libur_nasional` | `cuti_bersama`), `source` (`skb` | `sync` | `admin`), timestamps.
+- Migrasi baru memuat daftar resmi SKB 3 Menteri 2026 dan 2027 (source `skb`). Daftar lengkapnya ada di bawah. Data harus ada setelah `migrate` di produksi tanpa seeder terpisah.
+- Perintah `presensi:sync-holidays` mengambil https://raw.githubusercontent.com/guangrei/APIHariLibur_V2/main/calendar.json (kunci `YYYY-MM-DD`, `holiday: true`, `summary[]`, `description[]`; abaikan kunci `info`). Nama dari `summary[0]`; tipe `cuti_bersama` bila nama atau deskripsi mengandung "cuti bersama", selain itu `libur_nasional`. Hanya tahun berjalan dan sesudahnya. Hanya MENAMBAH tanggal yang belum ada; tidak pernah mengubah atau menghapus baris `skb` atau `admin`. Gagal jaringan atau JSON rusak: log peringatan, keluar tanpa error fatal, data lama utuh. Timeout 15 detik. Dijadwalkan bulanan (tanggal 2, 01:30 Asia/Jakarta, withoutOverlapping) di routes/console.php.
+- Admin: menu katalog baru "Hari Libur" (`/admin/hari-libur`) dengan pola katalog yang sudah ada: daftar per tahun (pemilih tahun, bawaan tahun berjalan), tambah (tanggal, nama, tipe; source `admin`), ubah, hapus. Tombol "Ambil dari kalender nasional" menjalankan sinkronisasi dan melaporkan jumlah tanggal baru. Bila tahun yang dipilih belum punya data sama sekali, tampilkan pemberitahuan bahwa data tahun itu belum tersedia beserta tombol tersebut.
+
+### Baris "Tidak hadir" di Rekap
+- Untuk setiap pegawai yang relevan dan setiap hari kerja dalam periode yang tidak punya baris presensi sama sekali, Rekap menampilkan baris "Tidak hadir".
+- Pegawai relevan: role `pegawai`, `is_active` true, dan tanggal >= tanggal `created_at` akun (Asia/Jakarta). Filter unit, tipe pegawai, dan pegawai berlaku. Pegawai melihat hanya dirinya sendiri.
+- Hanya tanggal SEBELUM hari ini (Asia/Jakarta). Hari ini dan tanggal mendatang tidak pernah "Tidak hadir".
+- Filter "Hanya yang perlu dicek" menyembunyikan baris Tidak hadir.
+- Urutan sama dengan baris biasa: admin per tanggal naik lalu nama pegawai; pegawai per tanggal turun. Paginasi 50 per halaman berlaku atas gabungan baris presensi dan Tidak hadir.
+- Tampilan (tabel desktop dan kartu HP): sel Masuk dan Keluar menulis "Tidak hadir" dengan gaya teks redup yang sama dengan "Tidak presensi"; Jam kerja kosong ("-" seperti hari tanpa durasi); Status memuat lencana "Tidak hadir" (keluarga lencana `badge-missing`). Tanpa foto, tanpa skor.
+- Hitungan di kepala hasil: "{n} presensi" diganti "{n} presensi · {m} tidak hadir" bila m > 0.
+- Excel (biasa dan lengkap): baris Tidak hadir ikut, berurutan sama; kolom identitas dan tanggal terisi, semua kolom presensi kosong, Jam kerja kosong, Keterangan "Tidak hadir".
+- Kinerja: periode maksimal 93 hari. Hitung tanggal kerja dan himpunan (user_id, date) yang sudah punya presensi dengan satu query, lalu gabungkan di PHP. Jangan query per pegawai per hari.
+
+### Daftar resmi (sumber setneg.go.id, SKB 3 Menteri)
+2026 libur_nasional: 01-01 Tahun Baru 2026 Masehi; 01-16 Isra Mikraj Nabi Muhammad SAW; 02-17 Tahun Baru Imlek 2577 Kongzili; 03-19 Hari Suci Nyepi Tahun Baru Saka 1948; 03-21 dan 03-22 Idulfitri 1447 H; 04-03 Wafat Yesus Kristus; 04-05 Kebangkitan Yesus Kristus (Paskah); 05-01 Hari Buruh Internasional; 05-14 Kenaikan Yesus Kristus; 05-27 Iduladha 1447 H; 05-31 Hari Raya Waisak 2570 BE; 06-01 Hari Lahir Pancasila; 06-16 1 Muharam Tahun Baru Islam 1448 H; 08-17 Proklamasi Kemerdekaan; 08-25 Maulid Nabi Muhammad SAW; 12-25 Kelahiran Yesus Kristus.
+2026 cuti_bersama: 02-16 Tahun Baru Imlek 2577 Kongzili; 03-18 Hari Suci Nyepi; 03-20, 03-23, 03-24 Idulfitri 1447 H; 05-15 Kenaikan Yesus Kristus; 05-28 Iduladha 1447 H; 12-24 Kelahiran Yesus Kristus.
+2027 libur_nasional: 01-01 Tahun Baru 2027 Masehi; 01-05 Isra Mikraj Nabi Muhammad SAW; 02-06 Tahun Baru Imlek 2578 Kongzili; 03-08 Hari Suci Nyepi Tahun Baru Saka 1949; 03-10 dan 03-11 Idulfitri 1448 H; 03-26 Wafat Yesus Kristus; 03-28 Kebangkitan Yesus Kristus (Paskah); 05-01 Hari Buruh Internasional; 05-06 Kenaikan Yesus Kristus; 05-17 Iduladha 1448 H; 05-20 Hari Raya Waisak 2571 BE; 06-01 Hari Lahir Pancasila; 06-06 1 Muharam Tahun Baru Islam 1449 H; 08-15 Maulid Nabi Muhammad SAW; 08-17 Proklamasi Kemerdekaan; 12-25 Kelahiran Yesus Kristus; 12-26 Isra Mikraj Nabi Muhammad SAW.
+2027 cuti_bersama: 02-05 Tahun Baru Imlek 2578 Kongzili; 03-09, 03-12, 03-15 Idulfitri 1448 H; 03-25 Wafat Yesus Kristus; 05-18 Iduladha 1448 H; 05-19 Waisak 2571 BE; 12-24 Kelahiran Yesus Kristus.

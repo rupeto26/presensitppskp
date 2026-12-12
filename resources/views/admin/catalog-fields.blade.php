@@ -129,8 +129,14 @@
     @endphp
     <div class="drawer-field">
         <label for="{{ $id }}">{{ $label }}</label>
-        @if (in_array($field, ['office_id', 'is_active'], true))
-            @php($options = $field === 'office_id' ? ['' => 'Pilih kantor'] + $offices->pluck('name', 'id')->all() : ['1' => 'Aktif', '0' => 'Nonaktif'])
+        @if (in_array($field, ['office_id', 'is_active', 'type'], true))
+            @php
+                $options = match ($field) {
+                    'office_id' => ['' => 'Pilih kantor'] + $offices->pluck('name', 'id')->all(),
+                    'type' => ['' => 'Pilih tipe'] + \App\Models\Holiday::TYPES,
+                    'is_active' => ['1' => 'Aktif', '0' => 'Nonaktif'],
+                };
+            @endphp
             <select id="{{ $id }}" name="{{ $field }}" required
                 @if ($invalid) aria-invalid="true" aria-describedby="{{ $id }}-error" @endif>
                 @foreach ($options as $option => $text)
@@ -144,6 +150,10 @@
                     type="number" step="any" min="{{ -$max }}" max="{{ $max }}"
                 @elseif ($field === 'radius_m')
                     type="number" step="1" min="1" max="5000"
+                @elseif ($field === 'date')
+                    type="date"
+                @elseif ($catalog === 'hari-libur' && $field === 'name')
+                    maxlength="120"
                 @endif
                 @if ($invalid) aria-invalid="true" aria-describedby="{{ $id }}-error" @endif>
         @endif

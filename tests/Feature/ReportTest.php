@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Models\EmployeeType;
+use App\Models\Holiday;
 use App\Models\Office;
 use App\Models\Unit;
 use App\Models\User;
@@ -266,7 +267,7 @@ class ReportTest extends TestCase
         $unit = Unit::create(['name' => 'Unit uji query']);
         $office = Office::create(['name' => 'Kantor uji query', 'latitude' => -6.2, 'longitude' => 106.8, 'radius_m' => 150]);
         $addEmployee = function () use ($unit, $office) {
-            $employee = User::factory()->create(['unit_id' => $unit->id]);
+            $employee = User::factory()->create(['unit_id' => $unit->id, 'created_at' => '2026-12-10 12:00:00']);
             $location = $employee->wfhLocations()->create(['name' => 'Rumah', 'latitude' => -6.2, 'longitude' => 106.8,
                 'valid_from' => '2026-12-01']);
             $employee->attendances()->create(['date' => '2026-12-12', 'in_at' => '2026-12-12 08:00:00',
@@ -277,7 +278,9 @@ class ReportTest extends TestCase
             DB::flushQueryLog();
             DB::enableQueryLog();
             try {
-                $this->get('/rekap')->assertOk()->assertViewHas('rows', fn ($page) => $page->total() === $rows);
+                $this->get('/rekap?start_date=2026-12-10&end_date=2026-12-12')->assertOk()
+                    ->assertViewHas('rows', fn ($page) => $page->total() === 3 * $rows)
+                    ->assertViewHas('absentCount', 2 * $rows);
 
                 return count(DB::getQueryLog());
             } finally {
@@ -292,6 +295,127 @@ class ReportTest extends TestCase
             $addEmployee();
         }
         $this->assertSame($one, $countQueries(8));
+        $this->assertLessThanOrEqual(14, $one);
+    }
+
+    public function test_absences_respect_workdays_jakarta_dates_and_account_eligibility(): void
+    {
+        $originalTimezone = date_default_timezone_get();
+        date_default_timezone_set('UTC');
+        try {
+            $this->travelTo(Carbon::parse('2026-12-29 17:01:00', 'UTC'));
+            $employee = User::factory()->create(['created_at' => '2026-12-21 17:01:00', 'must_change_password' => false]);
+            $employee->attendances()->create(['date' => '2026-12-23']);
+            Holiday::create(['date' => '2026-12-28', 'name' => 'Libur tambahan', 'type' => 'libur_nasional', 'source' => 'admin']);
+
+            $account = ['created_at' => '2026-12-01 00:00:00', 'must_change_password' => false];
+            User::factory()->create(['is_active' => false] + $account);
+            $admin = User::factory()->create(['role' => 'admin'] + $account);
+            $filters = ['start_date' => '2026-12-21', 'end_date' => '2026-12-31'];
+            $response = $this->actingAs($admin)->get(route('rekap.index', $filters))->assertOk()
+                ->assertSeeText('1 presensi · 2 tidak hadir');
+            $rows = $response->viewData('rows')->getCollection();
+            $this->assertSame([
+                ['2026-12-22', false],
+                ['2026-12-23', true],
+                ['2026-12-29', false],
+            ], $rows->map(fn ($row) => [$row->date->toDateString(), $row->exists])->all());
+            $this->assertSame([$employee->id], $rows->pluck('user_id')->unique()->values()->all());
+
+            $xpath = $this->reportXPath($response);
+            $row = "//table[@aria-label='Rekap Presensi']//tr[@data-mobile-card][.//time[@datetime='2026-12-22']]";
+            $this->assertCount(2, $xpath->query("$row/td[@class='report-side'][p='Tidak hadir']"));
+            $this->assertCount(1, $xpath->query("$row//span[@class='work-time' and .='-']"));
+            $this->assertCount(1, $xpath->query("$row//span[@class='admin-badge badge-missing' and .='Tidak hadir']"));
+            $this->assertCount(0, $xpath->query("$row//a[@data-snapshot] | $row//span[contains(@class, 'report-risk-badge')]"));
+        } finally {
+            date_default_timezone_set($originalTimezone);
+        }
+    }
+
+    public function test_absences_follow_admin_filters_and_employees_only_see_their_own(): void
+    {
+        $this->travelTo(Carbon::parse('2026-12-09 12:00:00', 'Asia/Jakarta'));
+        $unit = Unit::create(['name' => 'Unit absen']);
+        $type = EmployeeType::create(['name' => 'Tipe absen']);
+        $identity = ['created_at' => '2026-12-07 12:00:00', 'must_change_password' => false];
+        $employee = User::factory()->create(['unit_id' => $unit->id, 'employee_type_id' => $type->id] + $identity);
+        $other = User::factory()->create($identity);
+        $other->attendances()->create(['date' => '2026-12-07', 'in_at' => '2026-12-07 08:00:00', 'in_risk_score' => 99]);
+        $filters = ['start_date' => '2026-12-07', 'end_date' => '2026-12-08'];
+        $this->actingAs(User::factory()->create(['role' => 'admin', 'must_change_password' => false]));
+
+        foreach (['unit_id' => $unit->id, 'employee_type_id' => $type->id, 'user_id' => $employee->id] as $field => $id) {
+            $this->get(route('rekap.index', $filters + [$field => $id]))->assertOk()
+                ->assertSeeText('0 presensi · 2 tidak hadir')
+                ->assertViewHas('rows', fn ($rows) => $rows->total() === 2 && $rows->every(fn ($row) => ! $row->exists && $row->user_id === $employee->id));
+        }
+        $this->get(route('rekap.index', $filters + ['risk_only' => 1]))->assertOk()
+            ->assertViewHas('rows', fn ($rows) => $rows->total() === 1 && $rows->first()->is($other->attendances()->sole()))
+            ->assertDontSeeText('Tidak hadir');
+
+        $filters += ['user_id' => $other->id, 'risk_only' => 1];
+        $this->actingAs($employee)->get(route('rekap.index', $filters))->assertOk()->assertViewHas('rows', fn ($rows) =>
+            $rows->pluck('user_id')->all() === [$employee->id, $employee->id]
+            && $rows->map(fn ($row) => $row->date->toDateString())->all() === ['2026-12-08', '2026-12-07']);
+        $this->assertSame(['2026-12-08', '2026-12-07'], array_column(
+            array_slice($this->readSheet($this->get(route('rekap.download', $filters))->assertOk())->toArray(), 1),
+            3,
+        ));
+    }
+
+    public function test_combined_results_are_sorted_and_paginated_as_one_list(): void
+    {
+        $this->travelTo(Carbon::parse('2026-12-14 12:00:00', 'Asia/Jakarta'));
+        $unit = Unit::create(['name' => 'Unit paginasi']);
+        $days = ['2026-12-07', '2026-12-08', '2026-12-09', '2026-12-10', '2026-12-11'];
+        foreach (range(11, 1) as $index) {
+            $employee = User::factory()->create([
+                'name' => sprintf('Pegawai %02d', $index), 'unit_id' => $unit->id, 'created_at' => '2026-12-07 00:00:00',
+            ]);
+            $employee->attendances()->create(['date' => $days[$index % count($days)]]);
+        }
+        $filters = ['start_date' => $days[0], 'end_date' => $days[4], 'unit_id' => $unit->id];
+        $this->actingAs(User::factory()->create(['role' => 'admin', 'must_change_password' => false]));
+        $next = route('rekap.index', $filters + ['page' => 2]);
+        $first = $this->get(route('rekap.index', $filters))->assertOk()->assertSee($next)
+            ->assertSeeText('11 presensi · 44 tidak hadir')->viewData('rows');
+        $second = $this->get($next)->assertOk()->assertSeeText('11 presensi · 44 tidak hadir')->viewData('rows');
+        $this->assertSame(55, $first->total());
+        $this->assertCount(50, $first);
+        $this->assertCount(5, $second);
+
+        $expected = [];
+        foreach ($days as $dayIndex => $date) {
+            foreach (range(1, 11) as $index) {
+                $expected[] = [$date, sprintf('Pegawai %02d', $index), $index % count($days) === $dayIndex];
+            }
+        }
+        $this->assertSame($expected, $first->getCollection()->concat($second->getCollection())
+            ->map(fn ($row) => [$row->date->toDateString(), $row->user->name, $row->exists])->all());
+    }
+
+    public function test_both_excel_exports_include_absences_with_blank_attendance_columns(): void
+    {
+        $this->travelTo(Carbon::parse('2026-12-10 12:00:00', 'Asia/Jakarta'));
+        $unit = Unit::create(['name' => 'Unit Excel']);
+        $employee = User::factory()->create(['nik' => '0123456789012345', 'unit_id' => $unit->id, 'created_at' => '2026-12-07 00:00:00']);
+        $employee->attendances()->create(['date' => '2026-12-08', 'out_at' => '2026-12-08 17:00:00']);
+        $this->actingAs(User::factory()->create(['role' => 'admin', 'must_change_password' => false]));
+        $filters = ['start_date' => '2026-12-07', 'end_date' => '2026-12-09'];
+
+        foreach (['rekap.download', 'rekap.downloadDetailed'] as $route) {
+            [$headings, $first, $present, $last] = $this->readSheet($this->get(route($route, $filters))->assertOk())->toArray();
+            $this->assertSame('Keterangan', end($headings));
+            foreach (['2026-12-07' => $first, '2026-12-09' => $last] as $date => $row) {
+                $this->assertSame([
+                    $employee->nik, $employee->name, $unit->name, $date,
+                    ...array_fill(0, count($headings) - 5, null), 'Tidak hadir',
+                ], $row);
+            }
+            $this->assertSame('2026-12-08', $present[3]);
+            $this->assertSame('17:00:00', $present[array_search('Waktu Keluar', $headings, true)]);
+        }
     }
 
     public function test_phase7b_invalid_download_period_is_reported_without_redirect(): void

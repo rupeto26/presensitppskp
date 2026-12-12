@@ -68,7 +68,9 @@ Route::middleware('auth')->group(function () {
                     Route::match(['post', 'patch'], '/setting', [AdminSettingController::class, 'update'])->name('settings.update');
                     Route::delete('/setting/{key}', [AdminSettingController::class, 'destroy'])->name('settings.destroy');
 
-                    Route::prefix('{catalog}')->whereIn('catalog', ['unit', 'tipe-pegawai', 'kantor', 'ip-kantor'])->group(function () {
+                    Route::post('/hari-libur/sinkronisasi', [AdminCatalogController::class, 'syncHolidays'])->name('holidays.sync');
+
+                    Route::prefix('{catalog}')->whereIn('catalog', ['unit', 'tipe-pegawai', 'kantor', 'ip-kantor', 'hari-libur'])->group(function () {
                         Route::get('/', [AdminCatalogController::class, 'index'])->name('catalog.index');
                         Route::post('/', [AdminCatalogController::class, 'store'])->name('catalog.store');
                         Route::patch('/{record}', [AdminCatalogController::class, 'update'])->whereNumber('record')->name('catalog.update');
