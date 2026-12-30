@@ -1,7 +1,7 @@
 import { attendanceMap } from './map';
 import { checkTurn, medianYaw, startTurn, yawRatio } from './liveness';
 import { cameraFeedback, fillAttendanceResult } from './attendance-ui';
-import { assessLocation, distanceSummary, formatDistance } from './attendance-steps.js';
+import { assessLocation, distanceSummary, formatDistance, gpsAccuracyLimit } from './attendance-steps.js';
 import { busyButton } from './ui';
 
 const bestSample = samples => samples.reduce((a, b) => b.accuracy < a.accuracy ? b : a);
@@ -249,7 +249,8 @@ export function initAttendance(root) {
     const gpsDots = Array.from(gpsProgress.children);
     const offices = JSON.parse(find('[data-offices]').textContent);
     const wfhLocations = JSON.parse(find('[data-wfh-locations]').textContent);
-    const maxAccuracy = Number(root.dataset.maxGpsAccuracy);
+    const generalAccuracyLimit = Number(root.dataset.maxGpsAccuracy);
+    const officeAccuracyLimit = Number(root.dataset.maxGpsAccuracyOffice);
 
     let run;
     // An aborted getUserMedia request can still resolve with an active stream.
@@ -336,6 +337,7 @@ export function initAttendance(root) {
         if (best && (current.collecting || assessment.state === 'continue')) {
             current.expiry = setTimeout(() => reconcile(current), Math.max(0, best.ts + 30_000 - Date.now()));
         }
+        const maxAccuracy = gpsAccuracyLimit(assessment, generalAccuracyLimit, officeAccuracyLimit);
         if (assessment && assessment.state !== 'continue') {
             stopFace(current);
             waiting.hidden = true;

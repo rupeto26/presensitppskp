@@ -9,7 +9,8 @@
             'jam_pulang' => ['Jam pulang', 'Presensi keluar sebelum jam ini dihitung pulang cepat.'],
             'jam_batas_masuk_keluar' => ['Batas masuk dan keluar', 'Mulai jam ini, sistem mencatat presensi sebagai presensi keluar.'],
             'face_threshold' => ['Ambang kecocokan wajah', 'Sistem hanya menerima jarak wajah yang sama dengan atau di bawah nilai ini.'],
-            'max_gps_accuracy_m' => ['Batas akurasi GPS (m)', 'Sistem menolak sampel terbaik jika simpangan GPS-nya melebihi batas ini.'],
+            'max_gps_accuracy_m' => ['Batas akurasi GPS (m)', 'Berlaku di luar Wi-Fi kantor, termasuk WFH. Sampel terbaik ditolak jika simpangannya melebihi batas ini.'],
+            'max_gps_accuracy_office_m' => ['Batas akurasi di Wi-Fi kantor (m)', 'Berlaku di dalam radius kantor dengan IP kantor, misalnya untuk PC tanpa GPS. Jika lebih kecil dari batas akurasi GPS, batas akurasi GPS yang dipakai.'],
             'wfh_allowed' => ['Izinkan presensi di lokasi WFH', 'Jika tidak diizinkan, presensi hanya sah di kantor.'],
             'risk_flag_threshold' => ['Ambang tandai risiko', 'Skor yang mencapai ambang ini ditandai untuk diperiksa di rekap.'],
             'risk_reject_threshold' => ['Ambang tolak risiko', 'Gunakan 0 untuk menonaktifkan penolakan atau nilai minimal sebesar ambang penandaan.'],
@@ -18,6 +19,7 @@
         $ranges = [
             'face_threshold' => ['0.30', '0.70', 'any'],
             'max_gps_accuracy_m' => [10, 1000, 1],
+            'max_gps_accuracy_office_m' => [10, 1000, 1],
             'risk_flag_threshold' => [0, 100, 1],
             'risk_reject_threshold' => [0, 100, 1],
             'photo_retention_months' => [1, 24, 1],

@@ -17,6 +17,7 @@ class SettingService
         'jam_batas_masuk_keluar' => '12:00',
         'face_threshold' => '0.5',
         'max_gps_accuracy_m' => '150',
+        'max_gps_accuracy_office_m' => '500',
         'wfh_allowed' => '1',
         'risk_flag_threshold' => '40',
         'risk_reject_threshold' => '55',
@@ -29,9 +30,9 @@ class SettingService
             return $this->stored();
         }
 
-        return Cache::get(self::CACHE_KEY) ?? Cache::lock(self::CACHE_KEY.'.lock', 10)->block(5,
+        return (Cache::get(self::CACHE_KEY) ?? Cache::lock(self::CACHE_KEY.'.lock', 10)->block(5,
             fn () => Cache::remember(self::CACHE_KEY, 300, $this->stored(...)),
-        );
+        )) + self::DEFAULTS;
     }
 
     public function seedDefaults(): void

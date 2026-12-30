@@ -30,7 +30,9 @@ class PagesTest extends TestCase
         $this->get('/admin/pegawai')->assertOk()->assertSee('data-drawer-open="wfh-'.$employee->id.'"', false)
             ->assertDontSee('data-drawer-open="wfh-'.$admin->id.'"', false);
         $this->get('/admin/setting')->assertOk()->assertSeeText('Izinkan presensi di lokasi WFH')
-            ->assertSeeText('Jika tidak diizinkan, presensi hanya sah di kantor.');
+            ->assertSeeText('Jika tidak diizinkan, presensi hanya sah di kantor.')
+            ->assertSee('name="max_gps_accuracy_office_m"', false)
+            ->assertSeeText('Batas akurasi di Wi-Fi kantor (m)');
         $otherOffice = Office::create(['name' => 'Kantor lain', 'latitude' => 0, 'longitude' => 1, 'radius_m' => 100,
             'wifi_outage_until' => now()->addHour(), 'wifi_outage_reason' => 'Alasan gangguan rahasia', 'wifi_outage_by' => $admin->id]);
         $otherOffice->ips()->create(['cidr' => '198.51.100.0/24', 'label' => 'Jaringan kedua']);
@@ -93,6 +95,7 @@ class PagesTest extends TestCase
         ]);
 
         $this->actingAs($employee)->get('/presensi')->assertOk()
+            ->assertSee(['data-max-gps-accuracy="150"', 'data-max-gps-accuracy-office="500"'], false)
             ->assertSee(['data-step-chip', 'data-distance-box', 'data-block-retry', 'alt="Foto referensi"'], false)
             ->assertSeeInOrder(['data-distance-box', 'data-map role', 'Jaringan', 'data-network', 'Akurasi', 'data-accuracy'], false)
             ->assertDontSee(['attendance-summary', 'attendance-reference', 'data-summary-'])

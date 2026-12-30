@@ -28,7 +28,8 @@ Aplikasi presensi kehadiran pegawai (programmer dan jenis pekerja lain) dengan v
   - `jam_pulang` = `17:00` (sebelum ini presensi keluar dihitung pulang cepat)
   - `jam_batas_masuk_keluar` = `12:00` (presensi sebelum jam ini = Masuk, sesudahnya = Keluar)
   - `face_threshold` = `0.5` (jarak euclidean maksimum agar wajah dianggap cocok)
-  - `max_gps_accuracy_m` = `150` (akurasi GPS lebih buruk dari ini ditolak)
+  - `max_gps_accuracy_m` = `150` (batas akurasi GPS umum dalam meter)
+  - `max_gps_accuracy_office_m` = `500` (batas akurasi GPS dalam meter untuk Wi-Fi kantor)
   - `wfh_allowed` = `1` (jika 0, presensi di luar radius ditolak)
 
 ## Aturan login
@@ -45,8 +46,8 @@ Aplikasi presensi kehadiran pegawai (programmer dan jenis pekerja lain) dengan v
 Endpoint `POST /presensi` menerima: latitude, longitude, accuracy, face_descriptor (array 128 float), snapshot (gambar JPEG base64 atau file, maks 500 KB), dan flag konfirmasi `confirm_overwrite`.
 
 1. IP diambil **di server** dari `$request->ip()`. Jangan percaya header `X-Forwarded-For` kecuali TrustProxies dikonfigurasi eksplisit lewat env `TRUSTED_PROXIES` (default kosong). IP dicocokkan ke semua `office_ips.cidr` (dukung IPv4 dan IPv6).
-2. Tolak jika akurasi GPS > `max_gps_accuracy_m`.
-3. Hitung jarak haversine (meter, dibulatkan) ke setiap kantor aktif, ambil yang terdekat.
+2. Hitung jarak haversine (meter, dibulatkan) ke setiap kantor aktif, ambil yang terdekat.
+3. Tolak jika akurasi GPS sampel terbaik melebihi batas. Jika sampel ada di dalam radius kantor aktif terdekat dan IP permintaan cocok dengan daftar IP kantor itu, pakai nilai terbesar dari `max_gps_accuracy_m` dan `max_gps_accuracy_office_m`. Untuk kondisi lain, termasuk WFH dan gangguan Wi-Fi tanpa IP kantor, pakai `max_gps_accuracy_m`.
 4. Mode: `WFO` jika jarak <= radius kantor terdekat. Selain itu `WFH` (ditolak bila `wfh_allowed = 0`). Jika GPS di dalam radius tapi IP bukan kantor, atau IP kantor tapi GPS di luar radius, presensi tetap disimpan dengan catatan otomatis di `*_note` (contoh: "GPS di area kantor, IP bukan jaringan kantor").
 5. Wajah: tolak jika user belum punya `face_descriptor` referensi. Hitung jarak euclidean descriptor masuk vs referensi; tolak jika > `face_threshold`. Simpan jaraknya.
 6. Sisi presensi: jam sekarang < `jam_batas_masuk_keluar` maka sisi `in`, selain itu `out`.

@@ -12,7 +12,7 @@ Setiap baris di bawah wajib punya minimal satu feature test. Nama test menyebut 
 | S04 | Format jam salah (`8:15`, `25:00`, `08:60`, `abc`, kosong) | Ditolak 422 dengan pesan Bahasa Indonesia, nilai lama tidak berubah |
 | S05 | Urutan tidak masuk akal: `jam_masuk >= jam_batas_masuk_keluar` atau `jam_batas_masuk_keluar >= jam_pulang` | Ditolak, nilai lama tidak berubah |
 | S06 | `face_threshold` di luar 0.30 sampai 0.70, atau bukan angka | Ditolak |
-| S07 | `max_gps_accuracy_m` di luar 10 sampai 1000, atau bukan bilangan bulat | Ditolak |
+| S07 | `max_gps_accuracy_m` atau `max_gps_accuracy_office_m` di luar 10 sampai 1000, atau bukan bilangan bulat | Ditolak. Kedua batas menerima bilangan bulat dalam rentang tersebut. |
 | S08 | `wfh_allowed` diubah ke 0 | Presensi di luar radius langsung ditolak; diubah ke 1 lagi, diterima |
 | S09 | Simpan sebagian field gagal validasi | Tidak ada field yang tersimpan (atomik, transaksi) |
 | S10 | Cache setting | Setelah update, `SettingService` mengembalikan nilai baru pada request berikutnya (cache di-flush saat simpan) |

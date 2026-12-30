@@ -44,6 +44,7 @@ return [
         'confirm_overwrite' => 'konfirmasi timpa', 'start_date' => 'tanggal awal', 'end_date' => 'tanggal akhir',
         'jam_masuk' => 'jam masuk', 'jam_pulang' => 'jam pulang', 'jam_batas_masuk_keluar' => 'batas jam masuk dan keluar',
         'face_threshold' => 'batas jarak wajah', 'max_gps_accuracy_m' => 'batas akurasi GPS', 'wfh_allowed' => 'izin presensi di luar kantor',
+        'max_gps_accuracy_office_m' => 'batas akurasi di Wi-Fi kantor',
         'samples' => 'sampel lokasi', 'samples.*' => 'sampel lokasi', 'samples.*.lat' => 'lintang sampel',
         'samples.*.lng' => 'bujur sampel', 'samples.*.accuracy' => 'akurasi sampel', 'samples.*.ts' => 'waktu sampel',
         'client_timezone' => 'zona waktu perangkat', 'risk_only' => 'filter lokasi yang perlu dicek',

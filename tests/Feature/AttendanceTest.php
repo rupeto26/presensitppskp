@@ -29,7 +29,9 @@ class AttendanceTest extends TestCase
         $location = $this->registerWfh($employee, -6.2006);
         $location->update(['name' => 'Lokasi terpilih']);
 
-        $this->actingAs($employee)->postJson('/presensi', $this->payload())->assertOk()
+        $this->actingAs($employee)->postJson('/presensi', $this->payload(['accuracy' => 151]))
+            ->assertUnprocessable()->assertJsonValidationErrors('accuracy');
+        $this->postJson('/presensi', $this->payload(['accuracy' => 150]))->assertOk()
             ->assertJsonPath('attendance.in_mode', 'WFH')
             ->assertJsonPath('attendance.in_wfh_location.name', $location->name);
         $this->getJson('/presensi/status')->assertOk()
@@ -83,10 +85,14 @@ class AttendanceTest extends TestCase
             ->ips()->create(['cidr' => '192.0.2.0/24', 'label' => 'A']);
         $wifi = 'Sambungkan ke Wi-Fi kantor untuk presensi WFO.';
         $this->postJson('/presensi', $this->payload())->assertUnprocessable()->assertJsonPath('message', $wifi);
+        $this->postJson('/presensi', $this->payload(['accuracy' => 151]))
+            ->assertUnprocessable()->assertJsonValidationErrors('accuracy');
         $this->assertDatabaseCount('attendances', 0);
         $this->assertSame([], Storage::disk('local')->allFiles());
 
         $office->forceFill(['wifi_outage_until' => now()->endOfDay()])->save();
+        $this->postJson('/presensi', $this->payload(['accuracy' => 151]))
+            ->assertUnprocessable()->assertJsonValidationErrors('accuracy');
         $payload = $this->payload();
         $payload['samples'] = [$payload['samples'][0]];
         $this->postJson('/presensi', $payload)->assertUnprocessable()
@@ -300,6 +306,44 @@ class AttendanceTest extends TestCase
         $this->flushSession();
         $this->actingAs(User::factory()->create(['role' => 'admin', 'must_change_password' => false]))
             ->get(route('presensi.snapshot', [$attendance, 'in']))->assertOk()->assertHeader('Content-Type', 'image/jpeg');
+    }
+
+    public function test_office_gps_accuracy_limit_requires_matching_ip_and_radius(): void
+    {
+        Storage::fake('local');
+        $this->travelTo(now('Asia/Jakarta')->setTime(8, 0));
+        $employee = $this->employee();
+        $this->registerWfh($employee, -6.21);
+        Office::create(['name' => 'Kantor', 'latitude' => -6.2, 'longitude' => 106.8, 'radius_m' => 100])
+            ->ips()->create(['cidr' => '192.0.2.0/24', 'label' => 'Kantor']);
+        $this->actingAs($employee)->withServerVariables(['REMOTE_ADDR' => '192.0.2.4']);
+
+        $this->postJson('/presensi', $this->payload(['accuracy' => 151, 'latitude' => -6.21]))
+            ->assertUnprocessable()->assertJsonValidationErrors('accuracy');
+        $this->postJson('/presensi', $this->payload(['accuracy' => 501]))
+            ->assertUnprocessable()->assertJsonPath('errors.accuracy.0', 'Akurasi GPS terlalu rendah.');
+        $this->assertDatabaseCount('attendances', 0);
+
+        $this->postJson('/presensi', $this->payload(['accuracy' => 292]))
+            ->assertOk()->assertJsonPath('attendance.in_mode', 'WFO');
+        $this->travelTo(now('Asia/Jakarta')->setTime(16, 0));
+        $this->postJson('/presensi', $this->payload(['accuracy' => 500]))
+            ->assertOk()->assertJsonPath('attendance.out_mode', 'WFO');
+
+        $this->assertDatabaseHas('attendances', ['user_id' => $employee->id, 'in_accuracy_m' => 292, 'out_accuracy_m' => 500]);
+    }
+
+    public function test_office_gps_accuracy_limit_cannot_be_stricter_than_the_general_limit(): void
+    {
+        Storage::fake('local');
+        $this->travelTo(now('Asia/Jakarta')->setTime(8, 0));
+        app(SettingService::class)->update(['max_gps_accuracy_office_m' => 100]);
+        Office::create(['name' => 'Kantor', 'latitude' => -6.2, 'longitude' => 106.8, 'radius_m' => 100])
+            ->ips()->create(['cidr' => '192.0.2.0/24', 'label' => 'Kantor']);
+
+        $this->actingAs($this->employee())->withServerVariables(['REMOTE_ADDR' => '192.0.2.4'])
+            ->postJson('/presensi', $this->payload(['accuracy' => 150]))
+            ->assertOk()->assertJsonPath('attendance.in_mode', 'WFO');
     }
 
     public function test_rejects_bad_accuracy_wrong_face_missing_reference_and_wfh_disabled(): void

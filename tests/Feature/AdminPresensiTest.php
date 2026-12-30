@@ -93,13 +93,16 @@ class AdminPresensiTest extends TestCase
 
     public function test_S07_gps_accuracy_accepts_only_integers_in_range(): void
     {
+        $keys = ['max_gps_accuracy_m', 'max_gps_accuracy_office_m'];
         foreach ([9, 1001, 10.5, '10.0', 'abc', true] as $value) {
-            $this->patchJson('/admin/setting', ['max_gps_accuracy_m' => $value])->assertUnprocessable()->assertJsonValidationErrors('max_gps_accuracy_m');
+            $this->patchJson('/admin/setting', array_fill_keys($keys, $value))->assertUnprocessable()->assertJsonValidationErrors($keys);
         }
         $this->assertDatabaseCount('settings', 0);
         foreach ([10, '1000'] as $value) {
-            $this->patch('/admin/setting', ['max_gps_accuracy_m' => $value])->assertRedirect('/admin/setting')->assertSessionHasNoErrors();
-            $this->assertSame((string) $value, Setting::findOrFail('max_gps_accuracy_m')->value);
+            $this->patch('/admin/setting', array_fill_keys($keys, $value))->assertRedirect('/admin/setting')->assertSessionHasNoErrors();
+            foreach ($keys as $key) {
+                $this->assertSame((string) $value, Setting::findOrFail($key)->value);
+            }
         }
     }
 
@@ -133,6 +136,11 @@ class AdminPresensiTest extends TestCase
         $this->get('/admin/setting')->assertOk()->assertViewHas('settings', fn ($values) => $values['max_gps_accuracy_m'] === '75');
         $this->delete('/admin/setting/max_gps_accuracy_m')->assertRedirect('/admin/setting');
         $this->get('/admin/setting')->assertOk()->assertViewHas('settings', fn ($values) => $values['max_gps_accuracy_m'] === '150');
+
+        $this->patch('/admin/setting', ['max_gps_accuracy_office_m' => 100])->assertRedirect('/admin/setting')->assertSessionHasNoErrors();
+        $this->get('/admin/setting')->assertOk()->assertViewHas('settings', fn ($values) => $values['max_gps_accuracy_office_m'] === '100');
+        $this->delete('/admin/setting/max_gps_accuracy_office_m')->assertRedirect('/admin/setting');
+        $this->get('/admin/setting')->assertOk()->assertViewHas('settings', fn ($values) => $values['max_gps_accuracy_office_m'] === '500');
     }
 
     public function test_S11_new_settings_leave_existing_attendance_minutes_intact(): void

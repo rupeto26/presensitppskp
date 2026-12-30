@@ -26,10 +26,6 @@ class AttendanceService
     {
         $settings = $this->settings->all();
 
-        if ($input['accuracy'] > (float) $settings['max_gps_accuracy_m']) {
-            throw ValidationException::withMessages(['accuracy' => 'Akurasi GPS terlalu rendah.']);
-        }
-
         $newPath = null;
         $oldPath = null;
 
@@ -74,6 +70,14 @@ class AttendanceService
                         }
                     }
                 }
+                $maxAccuracy = (int) $settings['max_gps_accuracy_m'];
+                if ($inRadius && $officeIp) {
+                    $maxAccuracy = max($maxAccuracy, (int) $settings['max_gps_accuracy_office_m']);
+                }
+                if ($input['accuracy'] > $maxAccuracy) {
+                    throw ValidationException::withMessages(['accuracy' => 'Akurasi GPS terlalu rendah.']);
+                }
+
                 if (! $wfo && ! $wfhLocation) {
                     throw ValidationException::withMessages(['latitude' => $inRadius
                         ? 'Sambungkan ke Wi-Fi kantor untuk presensi WFO.'

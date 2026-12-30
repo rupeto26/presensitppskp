@@ -69,6 +69,11 @@ export function assessLocation(sample, offices, wfhLocations) {
     return result;
 }
 
+export function gpsAccuracyLimit(assessment, generalLimit, officeLimit) {
+    return assessment?.mode === 'WFO' && assessment.office?.ip_is_office
+        ? Math.max(generalLimit, officeLimit) : generalLimit;
+}
+
 export function distanceSummary(office, distance, wfhLocation, mode) {
     const inOffice = office && distance != null && distance <= office.radius_m;
     if (wfhLocation && (mode === 'WFH' || !inOffice)) {

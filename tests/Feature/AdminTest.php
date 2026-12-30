@@ -228,7 +228,7 @@ class AdminTest extends TestCase
         $this->assertSame('07:45', $settings->all()['jam_masuk']);
         $this->assertSame('0', $settings->all()['wfh_allowed']);
         $this->assertSame(['Kontrak', 'Programmer'], EmployeeType::orderBy('name')->pluck('name')->all());
-        $this->assertDatabaseCount('settings', 9);
+        $this->assertDatabaseCount('settings', 10);
         $this->assertDatabaseCount('users', 1);
         $office = Office::sole();
         $this->assertSame('Kementerian ATR/BPN', $office->name);

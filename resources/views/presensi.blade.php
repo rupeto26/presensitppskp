@@ -5,7 +5,7 @@
 @section('page-description', 'Lakukan presensi dengan wajah dan lokasi Anda')
 @section('content')
     <section class="card attendance-flow"
-        @if ($hasReference) id="attendance" data-endpoint="{{ route('presensi.store') }}" data-max-gps-accuracy="{{ $maxGpsAccuracy }}" @endif>
+        @if ($hasReference) id="attendance" data-endpoint="{{ route('presensi.store') }}" data-max-gps-accuracy="{{ $maxGpsAccuracy }}" data-max-gps-accuracy-office="{{ $maxGpsAccuracyOffice }}" @endif>
         <div class="attendance-grid">
             @if ($hasReference)
                 <div class="attendance-camera">

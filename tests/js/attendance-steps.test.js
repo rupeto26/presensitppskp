@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { assessLocation, cameraStep, distanceSummary, formatDistance, resultSummary } from '../../resources/js/attendance-steps.js';
+import { assessLocation, cameraStep, distanceSummary, formatDistance, gpsAccuracyLimit, resultSummary } from '../../resources/js/attendance-steps.js';
 
 const ready = { modelReady: true, phase: null, error: false, saved: false };
 
@@ -54,6 +54,21 @@ test('the distance box follows the confirmed WFH result when radii overlap', () 
 const office = { name: 'Kantor', latitude: 0, longitude: 0, radius_m: 100, ip_is_office: false, wifi_outage: false };
 const home = { name: 'Rumah', latitude: 0, longitude: 0.01, radius_m: 100 };
 const gps = (lng, accuracy = 10) => ({ lat: 0, lng, accuracy });
+
+test('only office Wi-Fi inside the nearest office radius uses the higher GPS accuracy limit', () => {
+    const knownOffice = { ...office, ip_is_office: true };
+    const cases = [
+        ['office Wi-Fi', assessLocation(gps(0), [knownOffice], []), 500],
+        ['Wi-Fi outage', assessLocation(gps(0), [{ ...office, wifi_outage: true }], []), 150],
+        ['WFH inside office radius', assessLocation(gps(0), [office], [{ ...home, longitude: 0 }]), 150],
+        ['office IP outside radius', assessLocation(gps(0.01), [knownOffice], [home]), 150],
+        ['no office', assessLocation(gps(0.01), [], [home]), 150],
+    ];
+    for (const [name, assessment, expected] of cases) {
+        assert.equal(gpsAccuracyLimit(assessment, 150, 500), expected, name);
+    }
+    assert.equal(gpsAccuracyLimit(assessLocation(gps(0), [knownOffice], []), 150, 100), 150);
+});
 
 test('a sample well outside both radii is blocked with the nearest office distance', () => {
     const result = assessLocation(gps(0.02), [office], [home]);

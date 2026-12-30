@@ -20,9 +20,11 @@ class AdminSettingController extends Controller
             'jam_pulang' => ['sometimes', 'required', 'date_format:H:i'],
             'jam_batas_masuk_keluar' => ['sometimes', 'required', 'date_format:H:i'],
             'face_threshold' => ['bail', 'sometimes', 'required', 'numeric', 'between:0.30,0.70'],
-            'max_gps_accuracy_m' => ['bail', 'sometimes', 'required', is_string($request->input('max_gps_accuracy_m')) ? 'integer' : 'integer:strict', 'between:10,1000'],
             'wfh_allowed' => ['sometimes', 'required', 'boolean'],
         ];
+        foreach (['max_gps_accuracy_m', 'max_gps_accuracy_office_m'] as $key) {
+            $rules[$key] = ['bail', 'sometimes', 'required', is_string($request->input($key)) ? 'integer' : 'integer:strict', 'between:10,1000'];
+        }
         foreach (['risk_flag_threshold', 'risk_reject_threshold'] as $key) {
             $rules[$key] = ['bail', 'sometimes', 'required', is_string($request->input($key)) ? 'integer' : 'integer:strict', 'between:0,100'];
         }
